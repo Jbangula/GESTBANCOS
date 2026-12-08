@@ -1,5 +1,5 @@
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -19,6 +19,38 @@ function hasGlobbedMigrations(root: string): boolean {
   } catch {
     return false;
   }
+}
+
+function findFile(root: string, filename: string): string | null {
+  if (!existsSync(root)) return null;
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isFile() && entry.name === filename) return path;
+    if (entry.isDirectory()) {
+      const found = findFile(path, filename);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/** Nitro bundles the PGlite JS module but not its adjacent WASM data assets. */
+function pgliteRuntimeAssetsPlugin(): Plugin {
+  return {
+    name: "app-builder:pglite-runtime-assets",
+    apply: "build",
+    closeBundle() {
+      const outputRoot = join(process.cwd(), ".vercel/output/functions");
+      const modulePath = findFile(outputRoot, "electric-sql__pglite.mjs");
+      if (!modulePath) return;
+      const targetDir = dirname(modulePath);
+      const packageDir = join(process.cwd(), "node_modules/@electric-sql/pglite/dist");
+      for (const filename of ["pglite.data", "pglite.wasm"]) {
+        const source = join(packageDir, filename);
+        if (existsSync(source)) copyFileSync(source, join(targetDir, filename));
+      }
+    },
+  };
 }
 
 /**
@@ -178,6 +210,7 @@ export default defineConfig(({ command, isPreview }) => ({
           }),
         ]
       : []),
+    pgliteRuntimeAssetsPlugin(),
     viteReact(),
   ],
 }));
