@@ -45,7 +45,7 @@ function pgliteRuntimeAssetsPlugin(): Plugin {
       if (!modulePath) return;
       const targetDir = dirname(modulePath);
       const packageDir = join(process.cwd(), "node_modules/@electric-sql/pglite/dist");
-      for (const filename of ["pglite.data", "pglite.wasm"]) {
+      for (const filename of ["pglite.data", "pglite.wasm", "initdb.wasm"]) {
         const source = join(packageDir, filename);
         if (existsSync(source)) copyFileSync(source, join(targetDir, filename));
       }
