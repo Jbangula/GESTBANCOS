@@ -196,7 +196,7 @@ async function companyName(sql: Sql): Promise<string> {
   return rows[0]?.company_name ?? "Agente Bancário BAI";
 }
 
-async function readActor(userId: string, claim: boolean): Promise<Actor | null> {
+async function readActor(userId: string, claim: boolean, sessionEmail?: string | null): Promise<Actor | null> {
   await ensureMaster();
   const sql = await getSql();
   if (await isPristine(sql)) {
@@ -216,6 +216,36 @@ async function readActor(userId: string, claim: boolean): Promise<Actor | null> 
     where u.id = ${userId}
     limit 1
   `;
+  if (!rows[0] && claim && sessionEmail?.toLowerCase() === MASTER_EMAIL) {
+    const pristine = await isPristine(sql);
+    if (pristine) {
+      const now = new Date();
+      await sql`
+        insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+        values (${userId}, ${MASTER_NAME}, ${MASTER_EMAIL}, true, ${now}, ${now})
+        on conflict ("id") do nothing
+      `;
+      await sql`
+        insert into profiles (user_id, role, username, password_is_initial)
+        values (${userId}, 'admin', 'administrador', false)
+        on conflict (user_id) do nothing
+      `;
+      rows = await sql<{
+        id: string;
+        name: string;
+        email: string;
+        username: string | null;
+        role: Role | null;
+        password_is_initial: boolean | null;
+      }>`
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+        from "user" u
+        left join profiles p on p.user_id = u.id
+        where u.id = ${userId}
+        limit 1
+      `;
+    }
+  }
   if (!rows[0]) return null;
   if (!rows[0].role && claim && (await isPristine(sql))) {
     const won = await sql<{ id: number }>`
@@ -371,7 +401,7 @@ export const loadMe = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<Me> => {
     await ensureMaster();
     const sql = await getSql();
-    const actor = await readActor(context.userId, true);
+    const actor = await readActor(context.userId, true, context.userEmail);
     const name = await companyName(sql);
     if (!actor) {
       const user = await sql<{ id: string; name: string; email: string }>`

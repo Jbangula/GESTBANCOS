@@ -39,9 +39,10 @@ export const authMiddleware = createMiddleware({ type: "function" })
     // `isolation.server.ts` — keep this import in sync so image `tsc` resolves
     // it, and so Vite does not ship `@tanstack/react-start/server` to the browser.
     const { assertSameSiteRequest } = await import("./isolation.server");
-    const { requireUserId } = await import("./verify.server");
+    const { getSessionUser, requireUserId } = await import("./verify.server");
     // Reject scripted cross-site/sibling requests before touching per-user data.
     assertSameSiteRequest();
-    const userId = await requireUserId(context.bearerToken);
-    return next({ context: { userId } });
+    const verified = await getSessionUser(context.bearerToken);
+    const userId = verified?.id ?? (await requireUserId(context.bearerToken));
+    return next({ context: { userId, userEmail: verified?.email ?? null } });
   });
