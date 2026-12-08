@@ -1,0 +1,40 @@
+{
+  "url": "http://127.0.0.1:8081/login",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Agente BAI",
+      "hasCanvas": false,
+      "bodyTextLen": 510,
+      "bodyTextHash": "04e00416009c609cf0366518a0ff15e85794e4f25ce7de2aaefbb26124ebb964",
+      "bodyTextPrefix": "Agente Bancário BAI Movimentos, rendimento e fecho do dia. Cada ",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Agente BAI",
+      "hasCanvas": false,
+      "bodyTextLen": 510,
+      "bodyTextHash": "04e00416009c609cf0366518a0ff15e85794e4f25ce7de2aaefbb26124ebb964",
+      "bodyTextPrefix": "Agente Bancário BAI Movimentos, rendimento e fecho do dia. Cada ",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": true,
+  "baselineReasons": [
+    "desktop: body text changed (21 -> 510 chars, hash mismatch)"
+  ]
+}

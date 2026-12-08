@@ -1,0 +1,1302 @@
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql, type Sql } from "@/lib/db";
+import type {
+  AgentOption,
+  Me,
+  Movement,
+  Payer,
+  PendingReset,
+  PublicMeta,
+  Reconciliation,
+  ReportDetail,
+  ReportLine,
+  ReportSummary,
+  Role,
+  TeamMember,
+} from "./types";
+
+const MASTER_EMAIL = "administrador@agentebai.ao";
+const MASTER_PASSWORD = "Mestre#BAI2026";
+const MASTER_NAME = "Administrador";
+const EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const PAYER_SET = new Set<Payer>(["BAI", "AB", "MISTO"]);
+const ROLE_SET = new Set<Role>(["admin", "supervisor", "agente"]);
+
+type Actor = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  role: Role;
+  passwordInitial: boolean;
+  companyName: string;
+};
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function num(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function money2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+function asBool(value: unknown): boolean {
+  return value === true || value === "true" || value === "t";
+}
+
+function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function normalizeUsername(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+}
+
+function isUsername(value: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value);
+}
+
+function isDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function isUnique(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const code =
+    typeof error === "object" && error && "code" in error
+      ? String((error as { code: unknown }).code)
+      : "";
+  return code === "23505" || /duplicate key|unique constraint/i.test(message);
+}
+
+let sealKey: Buffer | null = null;
+function encryptionKey(): Buffer {
+  if (!sealKey) {
+    const secret =
+      process.env.BETTER_AUTH_SECRET?.trim() || "agente-bai-preview-at-rest";
+    sealKey = scryptSync(secret, "agente-bai-seal-v1", 32);
+  }
+  return sealKey;
+}
+
+function seal(plain: string): string {
+  if (!plain) return "";
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString("base64")}:${tag.toString("base64")}:${data.toString("base64")}`;
+}
+
+function openSeal(payload: string): string {
+  if (!payload) return "";
+  if (!payload.startsWith("v1:")) return payload;
+  try {
+    const [, ivB64, tagB64, dataB64] = payload.split(":");
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      encryptionKey(),
+      Buffer.from(ivB64, "base64"),
+    );
+    decipher.setAuthTag(Buffer.from(tagB64, "base64"));
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(dataB64, "base64")),
+      decipher.final(),
+    ]);
+    return plain.toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+let masterReady: Promise<void> | null = null;
+
+async function ensureMaster(): Promise<void> {
+  masterReady ??= seedMaster().catch((error) => {
+    masterReady = null;
+    throw error;
+  });
+  await masterReady;
+}
+
+async function seedMaster(): Promise<void> {
+  const sql = await getSql();
+  const existing = await sql<{ id: string }>`
+    select id from "user" where lower(email) = ${MASTER_EMAIL} limit 1
+  `;
+  if (existing.length > 0) {
+    await sql`
+      insert into profiles (user_id, role, username, password_is_initial)
+      values (${existing[0].id}, 'admin', 'administrador', true)
+      on conflict (user_id) do nothing
+    `;
+    return;
+  }
+  const id = randomBytes(16).toString("hex");
+  const now = new Date();
+  const password = await hashPassword(MASTER_PASSWORD);
+  try {
+    await sql`
+      insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+      values (${id}, ${MASTER_NAME}, ${MASTER_EMAIL}, true, ${now}, ${now})
+    `;
+    await sql`
+      insert into "account" (
+        "id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"
+      ) values (
+        ${randomBytes(16).toString("hex")}, ${id}, 'credential', ${id}, ${password}, ${now}, ${now}
+      )
+    `;
+    await sql`
+      insert into profiles (user_id, role, username, password_is_initial)
+      values (${id}, 'admin', 'administrador', true)
+      on conflict (user_id) do nothing
+    `;
+  } catch (error) {
+    if (!isUnique(error)) throw error;
+  }
+}
+
+async function isPristine(sql: Sql): Promise<boolean> {
+  const rows = await sql<{ email: string; password_is_initial: boolean }>`
+    select u.email, p.password_is_initial
+    from profiles p
+    join "user" u on u.id = p.user_id
+  `;
+  return (
+    rows.length > 0 &&
+    rows.every(
+      (row) =>
+        row.email.toLowerCase() === MASTER_EMAIL && asBool(row.password_is_initial),
+    )
+  );
+}
+
+async function companyName(sql: Sql): Promise<string> {
+  const rows = await sql<{ company_name: string }>`
+    select company_name from settings where id = 1
+  `;
+  return rows[0]?.company_name ?? "Agente Bancário BAI";
+}
+
+async function readActor(userId: string, claim: boolean): Promise<Actor | null> {
+  await ensureMaster();
+  const sql = await getSql();
+  if (await isPristine(sql)) {
+    await sql`update settings set claim_open = true where id = 1 and claim_open = false`;
+  }
+  let rows = await sql<{
+    id: string;
+    name: string;
+    email: string;
+    username: string | null;
+    role: Role | null;
+    password_is_initial: boolean | null;
+  }>`
+    select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+    from "user" u
+    left join profiles p on p.user_id = u.id
+    where u.id = ${userId}
+    limit 1
+  `;
+  if (!rows[0]) return null;
+  if (!rows[0].role && claim && (await isPristine(sql))) {
+    const won = await sql<{ id: number }>`
+      update settings set claim_open = false, updated_at = now()
+      where id = 1 and claim_open = true
+      returning id
+    `;
+    if (won.length > 0) {
+      await sql`
+        insert into profiles (user_id, role, username, password_is_initial)
+        values (${userId}, 'admin', 'administrador', false)
+        on conflict (user_id) do nothing
+      `;
+      rows = await sql<{
+        id: string;
+        name: string;
+        email: string;
+        username: string | null;
+        role: Role | null;
+        password_is_initial: boolean | null;
+      }>`
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+        from "user" u
+        left join profiles p on p.user_id = u.id
+        where u.id = ${userId}
+        limit 1
+      `;
+    }
+  }
+  const row = rows[0];
+  if (!row?.role || !ROLE_SET.has(row.role)) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    username: row.username || normalizeUsername(row.email.split("@")[0]) || row.id.slice(0, 8),
+    email: row.email,
+    role: row.role,
+    passwordInitial: asBool(row.password_is_initial),
+    companyName: await companyName(sql),
+  };
+}
+
+async function requireActor(userId: string): Promise<Actor> {
+  const actor = await readActor(userId, true);
+  if (!actor) {
+    fail("A sua conta ainda não tem permissão. Peça ao administrador para a criar.");
+  }
+  return actor;
+}
+
+function assertRole(actor: Actor, roles: Role[]) {
+  if (!roles.includes(actor.role)) fail("Não tem permissão para esta operação.");
+}
+
+function canEdit(actor: Actor, report: { user_id: string; status: string; submitted_at: string | null }): boolean {
+  if (actor.role === "admin") return true;
+  if (report.user_id !== actor.id) return false;
+  if (report.status !== "enviado" || !report.submitted_at) return true;
+  return Date.now() - new Date(report.submitted_at).getTime() <= EDIT_WINDOW_MS;
+}
+
+async function setPassword(sql: Sql, userId: string, password: string) {
+  if (password.length < 8 || password.length > 72) {
+    fail("A palavra-passe deve ter entre 8 e 72 caracteres.");
+  }
+  const hash = await hashPassword(password);
+  const now = new Date();
+  const updated = await sql<{ id: string }>`
+    update "account"
+    set "password" = ${hash}, "updatedAt" = ${now}
+    where "userId" = ${userId} and "providerId" = 'credential'
+    returning "id"
+  `;
+  if (!updated.length) {
+    const existing = await sql<{ id: string }>`
+      select id from "account" where "userId" = ${userId} and "providerId" = 'credential' limit 1
+    `;
+    if (!existing.length) {
+      await sql`
+        insert into "account" (
+          "id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"
+        ) values (
+          ${randomBytes(16).toString("hex")}, ${userId}, 'credential', ${userId}, ${hash}, ${now}, ${now}
+        )
+      `;
+    }
+  }
+}
+
+export const publicMeta = createServerFn({ method: "GET" }).handler(async (): Promise<PublicMeta> => {
+  await ensureMaster();
+  const sql = await getSql();
+  const name = await companyName(sql);
+  const rows = await sql<{ password_is_initial: boolean }>`
+    select p.password_is_initial
+    from profiles p
+    join "user" u on u.id = p.user_id
+    where lower(u.email) = ${MASTER_EMAIL}
+    limit 1
+  `;
+  const hint = rows.length > 0 && asBool(rows[0].password_is_initial);
+  return {
+    companyName: name,
+    masterHint: hint,
+    masterEmail: hint ? MASTER_EMAIL : null,
+    masterPassword: hint ? MASTER_PASSWORD : null,
+  };
+});
+
+export const requestPasswordReset = createServerFn({ method: "POST" })
+  .validator((email: string) => email.trim().toLowerCase())
+  .handler(async ({ data: email }) => {
+    await ensureMaster();
+    if (!isEmail(email)) fail("Indique um email válido.");
+    const sql = await getSql();
+    const users = await sql<{ id: string }>`
+      select id from "user" where lower(email) = ${email} limit 1
+    `;
+    if (users.length) {
+      await sql`
+        insert into password_resets (id, email, status)
+        values (${randomBytes(16).toString("hex")}, ${email}, 'pendente')
+      `;
+    }
+    return { ok: true as const };
+  });
+
+export const resolveLoginIdentifier = createServerFn({ method: "POST" })
+  .validator((identifier: string) => identifier.trim().toLowerCase())
+  .handler(async ({ data: identifier }) => {
+    await ensureMaster();
+    const sql = await getSql();
+    if (isEmail(identifier)) return { email: identifier };
+    const username = normalizeUsername(identifier);
+    if (!isUsername(username)) fail("Indique um email ou nome de utilizador válido.");
+    const users = await sql<{ id: string; email: string; username: string | null }>`
+      select u.id, u.email, p.username
+      from "user" u
+      left join profiles p on p.user_id = u.id
+      where lower(p.username) = ${username}
+         or (p.username is null and lower(regexp_replace(split_part(u.email, '@', 1), '[^a-zA-Z0-9._-]', '', 'g')) = ${username})
+      limit 1
+    `;
+    if (!users[0]) fail("Nome de utilizador ou email incorrecto.");
+    if (!users[0].username) {
+      await sql`update profiles set username = ${username} where user_id = ${users[0].id} and username is null`;
+    }
+    return { email: users[0].email };
+  });
+
+export const loadMe = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Me> => {
+    await ensureMaster();
+    const sql = await getSql();
+    const actor = await readActor(context.userId, true);
+    const name = await companyName(sql);
+    if (!actor) {
+      const user = await sql<{ id: string; name: string; email: string }>`
+        select id, name, email from "user" where id = ${context.userId} limit 1
+      `;
+      return {
+        ok: false,
+        id: user[0]?.id ?? context.userId,
+        name: user[0]?.name ?? "Utilizador",
+        email: user[0]?.email ?? "",
+        companyName: name,
+      };
+    }
+    return {
+      ok: true,
+      id: actor.id,
+      name: actor.name,
+      username: actor.username,
+      email: actor.email,
+      role: actor.role,
+      passwordInitial: actor.passwordInitial,
+      claimOpen: await isPristine(sql),
+      companyName: actor.companyName,
+    };
+  });
+
+export const listMovements = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((includeInactive?: boolean) => includeInactive === true)
+  .handler(async ({ context, data: includeInactive }): Promise<Movement[]> => {
+    const actor = await requireActor(context.userId);
+    if (includeInactive) assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      name: string;
+      group_name: string;
+      payer: Payer;
+      unit_value: string;
+      sort_order: number;
+      active: boolean;
+    }>`
+      select id, name, group_name, payer, unit_value, sort_order, active
+      from movements
+      where ${includeInactive}::boolean or active = true
+      order by sort_order, name
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      groupName: row.group_name,
+      payer: row.payer,
+      unitValue: num(row.unit_value),
+      sortOrder: num(row.sort_order),
+      active: asBool(row.active),
+    }));
+  });
+
+type MovementInput = {
+  id?: string;
+  name: string;
+  groupName: string;
+  payer: Payer;
+  unitValue: number;
+};
+
+export const saveMovement = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: MovementInput) => {
+    const name = input.name?.trim() ?? "";
+    const groupName = input.groupName?.trim() || "Outros";
+    if (name.length < 3 || name.length > 140) fail("O nome do movimento é inválido.");
+    if (!PAYER_SET.has(input.payer)) fail("Entidade pagadora inválida.");
+    if (!Number.isFinite(input.unitValue) || Math.abs(input.unitValue) > 100000000) {
+      fail("Valor do movimento inválido.");
+    }
+    return {
+      id: input.id?.trim() || undefined,
+      name,
+      groupName,
+      payer: input.payer,
+      unitValue: money2(input.unitValue),
+    };
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    if (data.id) {
+      const updated = await sql`
+        update movements
+        set name = ${data.name},
+            group_name = ${data.groupName},
+            payer = ${data.payer},
+            unit_value = ${data.unitValue}
+        where id = ${data.id}
+        returning id
+      `;
+      if (!updated.length) fail("Movimento não encontrado.");
+      return { id: data.id };
+    }
+    const order = await sql<{ next: number }>`
+      select coalesce(max(sort_order), 0) + 10 as next from movements
+    `;
+    const id = randomBytes(8).toString("hex");
+    await sql`
+      insert into movements (id, name, group_name, payer, unit_value, sort_order, active)
+      values (${id}, ${data.name}, ${data.groupName}, ${data.payer}, ${data.unitValue}, ${num(order[0]?.next) || 10}, true)
+    `;
+    return { id };
+  });
+
+export const setMovementActive = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; active: boolean }) => input)
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    await sql`update movements set active = ${data.active} where id = ${data.id}`;
+    return { ok: true as const };
+  });
+
+export const deleteMovement = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id)
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    const used = await sql<{ n: number }>`
+      select count(*)::int as n from report_lines where movement_id = ${id}
+    `;
+    if (num(used[0]?.n) > 0) {
+      fail("Este movimento já foi usado em relatórios. Arquive-o em vez de eliminar.");
+    }
+    await sql`delete from movements where id = ${id}`;
+    return { ok: true as const };
+  });
+
+type ReportFilters = { from: string; to: string; userId: string; drafts: boolean };
+
+export const listReports = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: ReportFilters) => {
+    if (!isDate(input.from) || !isDate(input.to)) fail("Período inválido.");
+    return input;
+  })
+  .handler(async ({ context, data }): Promise<ReportSummary[]> => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const scope = actor.role === "agente" ? actor.id : data.userId || "all";
+    const rows = await sql<{
+      id: string;
+      user_id: string;
+      agent_name: string;
+      business_date: string;
+      status: "rascunho" | "enviado";
+      submitted_at: string | null;
+      updated_at: string;
+      recipient_email: string;
+      physical_value: string | null;
+      movements: number;
+      earnings: string | null;
+      bai: string | null;
+      ab: string | null;
+      misto: string | null;
+    }>`
+      select r.id, r.user_id, u.name as agent_name, r.business_date::text as business_date,
+             r.status, r.submitted_at, r.updated_at, r.recipient_email, r.physical_value,
+             coalesce(sum(l.quantity), 0)::int as movements,
+             coalesce(sum(l.quantity * l.unit_value_snapshot), 0) as earnings,
+             coalesce(sum(case when l.payer_snapshot = 'BAI' then l.quantity * l.unit_value_snapshot else 0 end), 0) as bai,
+             coalesce(sum(case when l.payer_snapshot = 'AB' then l.quantity * l.unit_value_snapshot else 0 end), 0) as ab,
+             coalesce(sum(case when l.payer_snapshot = 'MISTO' then l.quantity * l.unit_value_snapshot else 0 end), 0) as misto
+      from reports r
+      join "user" u on u.id = r.user_id
+      left join report_lines l on l.report_id = r.id
+      where r.business_date between ${data.from} and ${data.to}
+        and (${data.drafts}::boolean or r.status = 'enviado')
+        and (${scope}::text = 'all' or r.user_id = ${scope})
+      group by r.id, r.user_id, u.name, r.business_date, r.status, r.submitted_at,
+               r.updated_at, r.recipient_email, r.physical_value, r.created_at
+      order by r.business_date desc, r.created_at desc
+      limit 1000
+    `;
+    return rows.map((row) => {
+      const summary: ReportSummary = {
+        id: row.id,
+        userId: row.user_id,
+        agentName: row.agent_name,
+        businessDate: asText(row.business_date).slice(0, 10),
+        status: row.status,
+        submittedAt: row.submitted_at,
+        updatedAt: row.updated_at,
+        recipientEmail: openSeal(row.recipient_email),
+        physicalValue: row.physical_value == null ? null : num(row.physical_value),
+        movements: num(row.movements),
+        earnings: num(row.earnings),
+        bai: num(row.bai),
+        ab: num(row.ab),
+        misto: num(row.misto),
+        editable: false,
+      };
+      summary.editable = canEdit(actor, {
+        user_id: row.user_id,
+        status: row.status,
+        submitted_at: row.submitted_at,
+      });
+      return summary;
+    });
+  });
+
+export const getReport = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id)
+  .handler(async ({ context, data: id }): Promise<ReportDetail> => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const reports = await sql<{
+      id: string;
+      user_id: string;
+      agent_name: string;
+      business_date: string;
+      recipient_email: string;
+      physical_value: string | null;
+      note: string;
+      status: "rascunho" | "enviado";
+      submitted_at: string | null;
+      updated_at: string;
+    }>`
+      select r.id, r.user_id, u.name as agent_name, r.business_date::text as business_date,
+             r.recipient_email, r.physical_value, r.note, r.status, r.submitted_at, r.updated_at
+      from reports r
+      join "user" u on u.id = r.user_id
+      where r.id = ${id}
+      limit 1
+    `;
+    const report = reports[0];
+    if (!report) fail("Relatório não encontrado.");
+    if (actor.role === "agente" && report.user_id !== actor.id) {
+      fail("Não tem permissão para ver este relatório.");
+    }
+    const movements = await sql<{
+      id: string;
+      name: string;
+      group_name: string;
+      payer: Payer;
+      unit_value: string;
+      sort_order: number;
+      active: boolean;
+    }>`
+      select id, name, group_name, payer, unit_value, sort_order, active
+      from movements
+      order by sort_order
+    `;
+    const lines = await sql<{
+      movement_id: string;
+      quantity: number;
+      unit_value_snapshot: string;
+      payer_snapshot: Payer;
+      name_snapshot: string;
+    }>`
+      select movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
+      from report_lines
+      where report_id = ${id}
+    `;
+    const byId = new Map(lines.map((line) => [line.movement_id, line]));
+    const freeze = report.status === "enviado";
+    const merged: ReportLine[] = movements
+      .filter((movement) => asBool(movement.active) || byId.has(movement.id))
+      .map((movement) => {
+        const saved = byId.get(movement.id);
+        return {
+          movementId: movement.id,
+          name: freeze && saved ? saved.name_snapshot : movement.name,
+          groupName: movement.group_name,
+          payer: freeze && saved ? saved.payer_snapshot : movement.payer,
+          unitValue: freeze && saved ? num(saved.unit_value_snapshot) : num(movement.unit_value),
+          quantity: saved ? num(saved.quantity) : 0,
+          active: asBool(movement.active),
+        };
+      });
+    const editable = canEdit(actor, report);
+    const editUntil =
+      report.status === "enviado" && report.submitted_at && report.user_id === actor.id && actor.role !== "admin"
+        ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
+        : report.status === "enviado" && actor.role === "admin"
+          ? null
+          : report.submitted_at
+            ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
+            : null;
+    return {
+      id: report.id,
+      userId: report.user_id,
+      agentName: report.agent_name,
+      businessDate: asText(report.business_date).slice(0, 10),
+      recipientEmail: openSeal(report.recipient_email),
+      physicalValue: report.physical_value == null ? null : num(report.physical_value),
+      note: openSeal(report.note),
+      status: report.status,
+      submittedAt: report.submitted_at,
+      updatedAt: report.updated_at,
+      editable,
+      editUntil,
+      lines: merged,
+      companyName: await companyName(sql),
+    };
+  });
+
+export const blankReport = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<ReportLine[]> => {
+    await requireActor(context.userId);
+    const sql = await getSql();
+    const movements = await sql<{
+      id: string;
+      name: string;
+      group_name: string;
+      payer: Payer;
+      unit_value: string;
+      active: boolean;
+    }>`
+      select id, name, group_name, payer, unit_value, active
+      from movements
+      where active = true
+      order by sort_order
+    `;
+    return movements.map((movement) => ({
+      movementId: movement.id,
+      name: movement.name,
+      groupName: movement.group_name,
+      payer: movement.payer,
+      unitValue: num(movement.unit_value),
+      quantity: 0,
+      active: true,
+    }));
+  });
+
+type SaveReportInput = {
+  id?: string;
+  businessDate: string;
+  recipientEmail: string;
+  physicalRaw: string;
+  note: string;
+  lines: { movementId: string; quantity: number }[];
+  submit: boolean;
+};
+
+export const saveReport = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: SaveReportInput) => {
+    if (!isDate(input.businessDate)) fail("Data do relatório inválida.");
+    const recipientEmail = (input.recipientEmail ?? "").trim().toLowerCase();
+    const physicalRaw = (input.physicalRaw ?? "").trim();
+    if (input.submit) {
+      if (!isEmail(recipientEmail)) fail("Indique o email do receptor antes de enviar.");
+      if (!physicalRaw) fail("O valor físico é obrigatório antes de enviar. Não entra no cálculo.");
+    }
+    if (recipientEmail && !isEmail(recipientEmail)) fail("Email do receptor inválido.");
+    let physical: number | null = null;
+    if (physicalRaw) {
+      const normalized =
+        physicalRaw.includes(",") && physicalRaw.includes(".")
+          ? physicalRaw.replace(/\./g, "").replace(",", ".")
+          : physicalRaw.replace(",", ".");
+      const value = Number(normalized.replace(/\s/g, ""));
+      if (!Number.isFinite(value) || value < 0 || value > 100000000000) {
+        fail("Valor físico inválido.");
+      }
+      physical = money2(value);
+    }
+    const lines = (input.lines ?? []).map((line) => ({
+      movementId: String(line.movementId ?? ""),
+      quantity: Math.floor(Number(line.quantity) || 0),
+    }));
+    for (const line of lines) {
+      if (line.quantity < 0 || line.quantity > 100000) fail("Quantidade inválida.");
+    }
+    return {
+      id: input.id?.trim() || undefined,
+      businessDate: input.businessDate,
+      recipientEmail,
+      physical,
+      note: (input.note ?? "").trim().slice(0, 2000),
+      lines,
+      submit: input.submit === true,
+    };
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    let reportId = data.id;
+    let existing: {
+      id: string;
+      user_id: string;
+      status: "rascunho" | "enviado";
+      submitted_at: string | null;
+    } | null = null;
+    if (reportId) {
+      const found = await sql<{
+        id: string;
+        user_id: string;
+        status: "rascunho" | "enviado";
+        submitted_at: string | null;
+      }>`
+        select id, user_id, status, submitted_at from reports where id = ${reportId} limit 1
+      `;
+      existing = found[0] ?? null;
+      if (!existing) fail("Relatório não encontrado.");
+      if (!canEdit(actor, existing)) {
+        fail("O prazo de 24 horas para editar este relatório já terminou.");
+      }
+    }
+    const ownerId = existing?.user_id ?? actor.id;
+    const catalog = await sql<{
+      id: string;
+      name: string;
+      payer: Payer;
+      unit_value: string;
+      active: boolean;
+    }>`
+      select id, name, payer, unit_value, active from movements
+    `;
+    const catalogById = new Map(catalog.map((item) => [item.id, item]));
+    const previous = reportId
+      ? await sql<{
+          movement_id: string;
+          unit_value_snapshot: string;
+          payer_snapshot: Payer;
+          name_snapshot: string;
+        }>`
+          select movement_id, unit_value_snapshot, payer_snapshot, name_snapshot
+          from report_lines where report_id = ${reportId}
+        `
+      : [];
+    const previousById = new Map(previous.map((line) => [line.movement_id, line]));
+    const freeze = existing?.status === "enviado";
+    const nextLines: {
+      movementId: string;
+      quantity: number;
+      unit: number;
+      payer: string;
+      name: string;
+    }[] = [];
+    for (const line of data.lines) {
+      if (line.quantity <= 0) continue;
+      const prev = previousById.get(line.movementId);
+      const item = catalogById.get(line.movementId);
+      if (!item && !prev) fail("Movimento inválido.");
+      if (!freeze && item && !asBool(item.active) && !prev) {
+        fail("Um dos movimentos já não está activo.");
+      }
+      nextLines.push({
+        movementId: line.movementId,
+        quantity: line.quantity,
+        unit: freeze && prev ? num(prev.unit_value_snapshot) : num(item?.unit_value),
+        payer: freeze && prev ? prev.payer_snapshot : (item?.payer ?? prev?.payer_snapshot ?? "MISTO"),
+        name: freeze && prev ? prev.name_snapshot : (item?.name ?? prev?.name_snapshot ?? "Movimento"),
+      });
+    }
+    const status = data.submit || existing?.status === "enviado" ? "enviado" : "rascunho";
+    const submittedAt =
+      existing?.status === "enviado"
+        ? existing.submitted_at
+        : data.submit
+          ? new Date().toISOString()
+          : null;
+    const sealedEmail = seal(data.recipientEmail);
+    const sealedNote = seal(data.note);
+    if (!reportId) {
+      reportId = randomBytes(16).toString("hex");
+      await sql`
+        insert into reports (
+          id, user_id, business_date, recipient_email, physical_value, note, status, submitted_at, edited_by
+        ) values (
+          ${reportId}, ${ownerId}, ${data.businessDate}, ${sealedEmail}, ${data.physical},
+          ${sealedNote}, ${status}, ${submittedAt}, ${actor.id}
+        )
+      `;
+    } else {
+      await sql`
+        update reports set
+          business_date = ${data.businessDate},
+          recipient_email = ${sealedEmail},
+          physical_value = ${data.physical},
+          note = ${sealedNote},
+          status = ${status},
+          submitted_at = ${submittedAt},
+          updated_at = now(),
+          edited_by = ${actor.id}
+        where id = ${reportId}
+      `;
+      await sql`delete from report_lines where report_id = ${reportId}`;
+    }
+    for (const line of nextLines) {
+      await sql`
+        insert into report_lines (
+          id, report_id, movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
+        ) values (
+          ${randomBytes(16).toString("hex")}, ${reportId}, ${line.movementId}, ${line.quantity},
+          ${line.unit}, ${line.payer}, ${line.name}
+        )
+      `;
+    }
+    return { id: reportId, status };
+  });
+
+export const deleteReport = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id)
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const found = await sql<{ user_id: string; status: string; submitted_at: string | null }>`
+      select user_id, status, submitted_at from reports where id = ${id} limit 1
+    `;
+    const report = found[0];
+    if (!report) fail("Relatório não encontrado.");
+    if (actor.role !== "admin") {
+      if (report.user_id !== actor.id) fail("Não pode eliminar este relatório.");
+      if (report.status === "enviado") fail("Depois de enviado, só o administrador pode eliminar.");
+    }
+    await sql`delete from reports where id = ${id}`;
+    return { ok: true as const };
+  });
+
+export const listAgents = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AgentOption[]> => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    if (actor.role === "agente") {
+      return [{ id: actor.id, name: actor.name, email: actor.email, role: actor.role }];
+    }
+    const rows = await sql<{ id: string; name: string; email: string; role: Role }>`
+      select u.id, u.name, u.email, p.role
+      from profiles p
+      join "user" u on u.id = p.user_id
+      order by u.name
+    `;
+    return rows;
+  });
+
+type ReconInput = {
+  userId: string;
+  businessDate: string;
+  valorInicial: number;
+  valorEmMao: number;
+  valorEmConta: number;
+  note: string;
+};
+
+function cleanMoney(value: number, label: string): number {
+  if (!Number.isFinite(value) || value < 0 || value > 100000000000) fail(`${label} inválido.`);
+  return money2(value);
+}
+
+export const saveReconciliation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: ReconInput) => ({
+    userId: input.userId,
+    businessDate: isDate(input.businessDate) ? input.businessDate : fail("Data inválida."),
+    valorInicial: cleanMoney(input.valorInicial, "Valor inicial"),
+    valorEmMao: cleanMoney(input.valorEmMao, "Valor em mão"),
+    valorEmConta: cleanMoney(input.valorEmConta, "Valor em conta"),
+    note: (input.note ?? "").trim().slice(0, 2000),
+  }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor"]);
+    const sql = await getSql();
+    const target = await sql<{ id: string }>`
+      select user_id as id from profiles where user_id = ${data.userId} limit 1
+    `;
+    if (!target.length) fail("Utilizador não encontrado.");
+    const note = seal(data.note);
+    const existing = await sql<{ id: string }>`
+      select id from reconciliations
+      where user_id = ${data.userId} and business_date = ${data.businessDate}
+      limit 1
+    `;
+    if (existing[0]) {
+      await sql`
+        update reconciliations set
+          valor_inicial = ${data.valorInicial},
+          valor_em_mao = ${data.valorEmMao},
+          valor_em_conta = ${data.valorEmConta},
+          note = ${note},
+          created_by = ${actor.id},
+          updated_at = now()
+        where id = ${existing[0].id}
+      `;
+      return { id: existing[0].id };
+    }
+    const id = randomBytes(16).toString("hex");
+    await sql`
+      insert into reconciliations (
+        id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta, note, created_by
+      ) values (
+        ${id}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
+        ${data.valorEmMao}, ${data.valorEmConta}, ${note}, ${actor.id}
+      )
+    `;
+    return { id };
+  });
+
+export const listReconciliations = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { from: string; to: string; userId: string }) => {
+    if (!isDate(input.from) || !isDate(input.to)) fail("Período inválido.");
+    return input;
+  })
+  .handler(async ({ context, data }): Promise<Reconciliation[]> => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor"]);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      user_id: string;
+      agent_name: string;
+      business_date: string;
+      valor_inicial: string;
+      valor_em_mao: string;
+      valor_em_conta: string;
+      note: string;
+      updated_at: string;
+    }>`
+      select c.id, c.user_id, u.name as agent_name, c.business_date::text as business_date,
+             c.valor_inicial, c.valor_em_mao, c.valor_em_conta, c.note, c.updated_at
+      from reconciliations c
+      join "user" u on u.id = c.user_id
+      where c.business_date between ${data.from} and ${data.to}
+        and (${data.userId}::text = 'all' or c.user_id = ${data.userId})
+      order by c.business_date desc, u.name
+    `;
+    return rows.map((row) => {
+      const inicial = num(row.valor_inicial);
+      const mao = num(row.valor_em_mao);
+      const conta = num(row.valor_em_conta);
+      const finalValue = money2(mao + conta);
+      const difference = money2(inicial - finalValue);
+      return {
+        id: row.id,
+        userId: row.user_id,
+        agentName: row.agent_name,
+        businessDate: asText(row.business_date).slice(0, 10),
+        valorInicial: inicial,
+        valorEmMao: mao,
+        valorEmConta: conta,
+        valorFinal: finalValue,
+        balanced: Math.round(inicial * 100) === Math.round(finalValue * 100),
+        difference,
+        note: openSeal(row.note),
+        updatedAt: row.updated_at,
+      };
+    });
+  });
+
+type NewUser = { name: string; username: string; email: string; password: string; role: Role };
+
+export const createMember = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: NewUser) => {
+    const name = input.name?.trim() ?? "";
+    const username = normalizeUsername(input.username ?? "");
+    const email = input.email?.trim().toLowerCase() ?? "";
+    const password = input.password ?? "";
+    if (name.length < 2 || name.length > 80) fail("Nome inválido.");
+    if (!isEmail(email)) fail("Email inválido.");
+    if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
+    if (password.length < 8 || password.length > 72) {
+      fail("A palavra-passe deve ter entre 8 e 72 caracteres.");
+    }
+    if (input.role !== "agente" && input.role !== "supervisor" && input.role !== "admin") {
+      fail("Perfil inválido.");
+    }
+    return { name, username, email, password, role: input.role };
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    const id = randomBytes(16).toString("hex");
+    const now = new Date();
+    const password = await hashPassword(data.password);
+    try {
+      await sql`
+        insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+        values (${id}, ${data.name}, ${data.email}, true, ${now}, ${now})
+      `;
+      await sql`
+        insert into "account" (
+          "id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt"
+        ) values (
+          ${randomBytes(16).toString("hex")}, ${id}, 'credential', ${id}, ${password}, ${now}, ${now}
+        )
+      `;
+      await sql`
+        insert into profiles (user_id, role, username, password_is_initial)
+        values (${id}, ${data.role}, ${data.username}, false)
+      `;
+    } catch (error) {
+      if (isUnique(error)) fail("Já existe um utilizador com este email ou nome de utilizador.");
+      throw error;
+    }
+    await sql`update settings set claim_open = false, updated_at = now() where id = 1`;
+    return { id };
+  });
+
+export const listTeam = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<{ members: TeamMember[]; resets: PendingReset[] }> => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    const members = await sql<{
+      id: string;
+      name: string;
+      username: string;
+      email: string;
+      role: Role;
+      password_is_initial: boolean;
+      created_at: string;
+    }>`
+      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at
+      from profiles p
+      join "user" u on u.id = p.user_id
+      order by u.name
+    `;
+    const resets = await sql<PendingReset>`
+      select id, email, created_at as "createdAt"
+      from password_resets
+      where status = 'pendente'
+      order by created_at desc
+      limit 50
+    `;
+    return {
+      members: members.map((member) => ({
+        id: member.id,
+        name: member.name,
+        username: member.username,
+        email: member.email,
+        role: member.role,
+        passwordInitial: asBool(member.password_is_initial),
+        createdAt: member.created_at,
+      })),
+      resets,
+    };
+  });
+
+export const updateMember = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; name: string; username: string; email: string; role: Role }) => {
+    const name = input.name?.trim() ?? "";
+    const username = normalizeUsername(input.username ?? "");
+    const email = input.email?.trim().toLowerCase() ?? "";
+    if (name.length < 2) fail("Nome inválido.");
+    if (!isEmail(email)) fail("Email inválido.");
+    if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
+    if (!ROLE_SET.has(input.role)) fail("Perfil inválido.");
+    return { id: input.id, name, username, email, role: input.role };
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    if (data.role !== "admin") {
+      const admins = await sql<{ n: number }>`
+        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${data.id}
+      `;
+      const current = await sql<{ role: Role }>`
+        select role from profiles where user_id = ${data.id} limit 1
+      `;
+      if (current[0]?.role === "admin" && num(admins[0]?.n) === 0) {
+        fail("Tem de permanecer pelo menos um administrador.");
+      }
+    }
+    try {
+      await sql`
+        update "user" set name = ${data.name}, email = ${data.email}, "updatedAt" = now()
+        where id = ${data.id}
+      `;
+    } catch (error) {
+      if (isUnique(error)) fail("Já existe um utilizador com este email.");
+      throw error;
+    }
+    await sql`update profiles set role = ${data.role}, username = ${data.username} where user_id = ${data.id}`;
+    return { ok: true as const };
+  });
+
+export const resetMemberPassword = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; password: string; email?: string }) => {
+    if (!input.password || input.password.length < 8) {
+      fail("A nova palavra-passe deve ter pelo menos 8 caracteres.");
+    }
+    return input;
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    await setPassword(sql, data.id, data.password);
+    const initial = data.id === actor.id ? false : false;
+    await sql`
+      update profiles set password_is_initial = ${initial} where user_id = ${data.id}
+    `;
+    if (data.id !== actor.id) {
+      await sql`delete from "session" where "userId" = ${data.id}`;
+    }
+    if (data.email) {
+      await sql`
+        update password_resets
+        set status = 'concluido', resolved_at = now()
+        where lower(email) = ${data.email.toLowerCase()} and status = 'pendente'
+      `;
+    }
+    return { ok: true as const };
+  });
+
+export const deleteMember = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id)
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    if (id === actor.id) fail("Elimine a sua conta em Definições, com confirmação.");
+    const sql = await getSql();
+    const role = await sql<{ role: Role; email: string }>`
+      select p.role, u.email from profiles p join "user" u on u.id = p.user_id where p.user_id = ${id} limit 1
+    `;
+    if (role[0]?.role === "admin") {
+      const others = await sql<{ n: number }>`
+        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${id}
+      `;
+      if (num(others[0]?.n) === 0) fail("Não pode eliminar o último administrador.");
+    }
+    const email = role[0]?.email?.toLowerCase();
+    await sql`delete from "user" where id = ${id}`;
+    if (email) {
+      await sql`delete from password_resets where lower(email) = ${email}`;
+    }
+    return { ok: true as const };
+  });
+
+export const updateCompany = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((name: string) => {
+    const trimmed = name.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) fail("Nome da empresa inválido.");
+    return trimmed;
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin"]);
+    const sql = await getSql();
+    await sql`update settings set company_name = ${data}, updated_at = now() where id = 1`;
+    return { ok: true as const };
+  });
+
+export const updateOwnName = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((name: string) => {
+    const trimmed = name.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) fail("Nome inválido.");
+    return trimmed;
+  })
+  .handler(async ({ context, data }) => {
+    await requireActor(context.userId);
+    const sql = await getSql();
+    await sql`update "user" set name = ${data}, "updatedAt" = now() where id = ${context.userId}`;
+    return { ok: true as const };
+  });
+
+export const changeOwnPassword = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { currentPassword: string; nextPassword: string }) => {
+    if (!input.nextPassword || input.nextPassword.length < 8) {
+      fail("A nova palavra-passe deve ter pelo menos 8 caracteres.");
+    }
+    return input;
+  })
+  .handler(async ({ context, data }) => {
+    await requireActor(context.userId);
+    const sql = await getSql();
+    const accounts = await sql<{ password: string | null }>`
+      select password from "account"
+      where "userId" = ${context.userId} and "providerId" = 'credential'
+      limit 1
+    `;
+    const hash = accounts[0]?.password;
+    if (!hash) fail("Esta conta não tem palavra-passe local. Peça ao administrador.");
+    const valid = await verifyPassword({ hash, password: data.currentPassword });
+    if (!valid) fail("A palavra-passe actual está incorrecta.");
+    await setPassword(sql, context.userId, data.nextPassword);
+    await sql`
+      update profiles set password_is_initial = false where user_id = ${context.userId}
+    `;
+    return { ok: true as const };
+  });
+
+export const deleteOwnAccount = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((password: string) => password)
+  .handler(async ({ context, data: password }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    if (actor.role === "admin") {
+      const others = await sql<{ n: number }>`
+        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${actor.id}
+      `;
+      if (num(others[0]?.n) === 0) {
+        fail("Crie outro administrador antes de eliminar a única conta de administração.");
+      }
+    }
+    const accounts = await sql<{ password: string | null }>`
+      select password from "account"
+      where "userId" = ${actor.id} and "providerId" = 'credential'
+      limit 1
+    `;
+    if (accounts[0]?.password) {
+      const valid = await verifyPassword({ hash: accounts[0].password, password });
+      if (!valid) fail("Palavra-passe incorrecta.");
+    }
+    await sql`delete from "user" where id = ${actor.id}`;
+    return { ok: true as const };
+  });

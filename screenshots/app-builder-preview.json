@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/login",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Agente BAI",
+      "hasCanvas": false,
+      "bodyTextLen": 21,
+      "bodyTextHash": "a1b0d7729c16ad4b137c0113353f9f2f00570da506353a42e18dff401e0739be",
+      "bodyTextPrefix": "A confirmar a sessão…",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Agente BAI",
+      "hasCanvas": false,
+      "bodyTextLen": 510,
+      "bodyTextHash": "04e00416009c609cf0366518a0ff15e85794e4f25ce7de2aaefbb26124ebb964",
+      "bodyTextPrefix": "Agente Bancário BAI Movimentos, rendimento e fecho do dia. Cada ",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-preview.json"
+}
