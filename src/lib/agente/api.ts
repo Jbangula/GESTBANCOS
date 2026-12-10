@@ -301,7 +301,7 @@ function assertRole(actor: Actor, roles: Role[]) {
 }
 
 function canEdit(actor: Actor, report: { user_id: string; status: string; submitted_at: string | null }): boolean {
-  if (actor.role === "admin") return true;
+  if (actor.role === "admin" || actor.role === "supervisor") return true;
   if (report.user_id !== actor.id) return false;
   if (report.status !== "enviado" || !report.submitted_at) return true;
   return Date.now() - new Date(report.submitted_at).getTime() <= EDIT_WINDOW_MS;
@@ -687,9 +687,9 @@ export const getReport = createServerFn({ method: "POST" })
       });
     const editable = canEdit(actor, report);
     const editUntil =
-      report.status === "enviado" && report.submitted_at && report.user_id === actor.id && actor.role !== "admin"
+        report.status === "enviado" && report.submitted_at && report.user_id === actor.id && actor.role === "agente"
         ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
-        : report.status === "enviado" && actor.role === "admin"
+        : report.status === "enviado" && (actor.role === "admin" || actor.role === "supervisor")
           ? null
           : report.submitted_at
             ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
@@ -921,9 +921,9 @@ export const deleteReport = createServerFn({ method: "POST" })
     `;
     const report = found[0];
     if (!report) fail("Relatório não encontrado.");
-    if (actor.role !== "admin") {
+    if (actor.role !== "admin" && actor.role !== "supervisor") {
       if (report.user_id !== actor.id) fail("Não pode eliminar este relatório.");
-      if (report.status === "enviado") fail("Depois de enviado, só o administrador pode eliminar.");
+      if (report.status === "enviado") fail("Depois de enviado, só o administrador ou supervisor pode eliminar.");
     }
     await sql`delete from reports where id = ${id}`;
     return { ok: true as const };
@@ -952,6 +952,8 @@ type ReconInput = {
   valorInicial: number;
   valorEmMao: number;
   valorEmConta: number;
+  saidaJustificada: number;
+  justificacaoSaida: string;
   note: string;
 };
 
@@ -968,6 +970,8 @@ export const saveReconciliation = createServerFn({ method: "POST" })
     valorInicial: cleanMoney(input.valorInicial, "Valor inicial"),
     valorEmMao: cleanMoney(input.valorEmMao, "Valor em mão"),
     valorEmConta: cleanMoney(input.valorEmConta, "Valor em conta"),
+    saidaJustificada: cleanMoney(input.saidaJustificada ?? 0, "Saída justificada"),
+    justificacaoSaida: (input.justificacaoSaida ?? "").trim().slice(0, 2000),
     note: (input.note ?? "").trim().slice(0, 2000),
   }))
   .handler(async ({ context, data }) => {
@@ -979,6 +983,7 @@ export const saveReconciliation = createServerFn({ method: "POST" })
     `;
     if (!target.length) fail("Utilizador não encontrado.");
     const note = seal(data.note);
+    const justification = seal(data.justificacaoSaida);
     const existing = await sql<{ id: string }>`
       select id from reconciliations
       where user_id = ${data.userId} and business_date = ${data.businessDate}
@@ -990,6 +995,8 @@ export const saveReconciliation = createServerFn({ method: "POST" })
           valor_inicial = ${data.valorInicial},
           valor_em_mao = ${data.valorEmMao},
           valor_em_conta = ${data.valorEmConta},
+          justified_exit = ${data.saidaJustificada},
+          justified_exit_note = ${justification},
           note = ${note},
           created_by = ${actor.id},
           updated_at = now()
@@ -1000,10 +1007,12 @@ export const saveReconciliation = createServerFn({ method: "POST" })
     const id = randomBytes(16).toString("hex");
     await sql`
       insert into reconciliations (
-        id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta, note, created_by
+        id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
+        justified_exit, justified_exit_note, note, created_by
       ) values (
         ${id}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
-        ${data.valorEmMao}, ${data.valorEmConta}, ${note}, ${actor.id}
+        ${data.valorEmMao}, ${data.valorEmConta}, ${data.saidaJustificada},
+        ${justification}, ${note}, ${actor.id}
       )
     `;
     return { id };
@@ -1017,8 +1026,9 @@ export const listReconciliations = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }): Promise<Reconciliation[]> => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin", "supervisor"]);
+    assertRole(actor, ["admin", "supervisor", "agente"]);
     const sql = await getSql();
+    const scope = actor.role === "agente" ? actor.id : data.userId;
     const rows = await sql<{
       id: string;
       user_id: string;
@@ -1027,22 +1037,26 @@ export const listReconciliations = createServerFn({ method: "POST" })
       valor_inicial: string;
       valor_em_mao: string;
       valor_em_conta: string;
+      justified_exit: string;
+      justified_exit_note: string;
       note: string;
       updated_at: string;
     }>`
       select c.id, c.user_id, u.name as agent_name, c.business_date::text as business_date,
-             c.valor_inicial, c.valor_em_mao, c.valor_em_conta, c.note, c.updated_at
+             c.valor_inicial, c.valor_em_mao, c.valor_em_conta,
+             c.justified_exit, c.justified_exit_note, c.note, c.updated_at
       from reconciliations c
       join "user" u on u.id = c.user_id
       where c.business_date between ${data.from} and ${data.to}
-        and (${data.userId}::text = 'all' or c.user_id = ${data.userId})
+        and (${scope}::text = 'all' or c.user_id = ${scope})
       order by c.business_date desc, u.name
     `;
     return rows.map((row) => {
       const inicial = num(row.valor_inicial);
       const mao = num(row.valor_em_mao);
       const conta = num(row.valor_em_conta);
-      const finalValue = money2(mao + conta);
+      const exit = num(row.justified_exit);
+      const finalValue = money2(mao + conta - exit);
       const difference = money2(inicial - finalValue);
       return {
         id: row.id,
@@ -1052,6 +1066,8 @@ export const listReconciliations = createServerFn({ method: "POST" })
         valorInicial: inicial,
         valorEmMao: mao,
         valorEmConta: conta,
+        saidaJustificada: exit,
+        justificacaoSaida: openSeal(row.justified_exit_note),
         valorFinal: finalValue,
         balanced: Math.round(inicial * 100) === Math.round(finalValue * 100),
         difference,
@@ -1059,6 +1075,20 @@ export const listReconciliations = createServerFn({ method: "POST" })
         updatedAt: row.updated_at,
       };
     });
+  });
+
+export const deleteReconciliation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id.trim())
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor"]);
+    const sql = await getSql();
+    const deleted = await sql`
+      delete from reconciliations where id = ${id} returning id
+    `;
+    if (!deleted.length) fail("Reconciliação não encontrada.");
+    return { ok: true as const };
   });
 
 type NewUser = { name: string; username: string; email: string; password: string; role: Role };

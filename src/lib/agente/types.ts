@@ -94,6 +94,8 @@ export type Reconciliation = {
   valorInicial: number;
   valorEmMao: number;
   valorEmConta: number;
+  saidaJustificada: number;
+  justificacaoSaida: string;
   valorFinal: number;
   balanced: boolean;
   difference: number;

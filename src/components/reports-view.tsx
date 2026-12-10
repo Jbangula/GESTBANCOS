@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { listAgents, listReports } from "@/lib/agente/api";
 import { formatDate, formatWhen, money, monthStartISO, shiftISO, todayISO } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
+import type { ReportSummary } from "@/lib/agente/types";
 
 export function ReportsView() {
   const me = useMe();
@@ -25,7 +26,7 @@ export function ReportsView() {
         <div>
           <p className="text-sm font-semibold tracking-[0.14em] text-baby-deep">MOVIMENTOS</p>
           <h1 className="text-3xl sm:text-4xl">Relatórios</h1>
-          <p className="hint mt-1">Rascunhos e envios. O agente corrige o envio durante 24 horas.</p>
+          <p className="hint mt-1">Rascunhos e envios. O agente corrige o envio durante 24 horas; administrador e supervisor podem corrigir sempre.</p>
         </div>
         <Link to="/relatorios/novo" className="btn btn-primary">Novo relatório</Link>
       </header>
@@ -50,9 +51,13 @@ export function ReportsView() {
           </label>
         )}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-ghost" onClick={() => { setFrom(shiftISO(-6)); setTo(todayISO()); }}>7 dias</button>
         <button type="button" className="btn btn-ghost" onClick={() => { setFrom(monthStartISO()); setTo(todayISO()); }}>Este mês</button>
+        {(role === "admin" || role === "supervisor") && <>
+          <button type="button" className="btn btn-ghost" disabled={!(reports.data ?? []).length} onClick={() => downloadExcel(reports.data ?? [])}>Descarregar Excel</button>
+          <button type="button" className="btn btn-ghost" disabled={!(reports.data ?? []).length} onClick={() => printReports(reports.data ?? [])}>Descarregar PDF</button>
+        </>}
       </div>
       {reports.isError && <p className="card p-4">{errorText(reports.error)}</p>}
       <article className="card p-2 sm:p-4">
@@ -99,4 +104,32 @@ export function ReportsView() {
       </article>
     </div>
   );
+}
+
+function downloadExcel(rows: ReportSummary[]) {
+  const head = ["Data", "Agente", "Estado", "Movimentos", "Rendimento", "Valor físico", "Receptor"];
+  const body = rows.map((row) => [row.businessDate, row.agentName, row.status === "enviado" ? "Enviado" : "Rascunho", row.movements, row.earnings.toFixed(2), row.physicalValue == null ? "" : row.physicalValue.toFixed(2), row.recipientEmail]);
+  const html = `<table><tr>${head.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr>${body.map((line) => `<tr>${line.map((cell) => `<td>${escapeHtml(String(cell))}</td>`).join("")}</tr>`).join("")}</table>`;
+  download(new Blob([`\ufeff<html><meta charset="utf-8"><body>${html}</body></html>`], { type: "application/vnd.ms-excel" }), "relatorios.xls");
+}
+
+function printReports(rows: ReportSummary[]) {
+  const popup = window.open("", "_blank", "noopener,noreferrer");
+  if (!popup) return;
+  const lines = rows.map((row) => `<tr><td>${escapeHtml(formatDate(row.businessDate))}</td><td>${escapeHtml(row.agentName)}</td><td>${escapeHtml(row.status === "enviado" ? "Enviado" : "Rascunho")}</td><td>${row.movements}</td><td>${escapeHtml(money(row.earnings))}</td><td>${escapeHtml(row.physicalValue == null ? "—" : money(row.physicalValue))}</td></tr>`).join("");
+  popup.document.write(`<html><head><title>Relatórios GESTBANCOS</title><style>body{font-family:Arial;color:#111}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px;text-align:left}h1{font-size:20px}</style></head><body><h1>Relatórios GESTBANCOS</h1><table><tr><th>Data</th><th>Agente</th><th>Estado</th><th>Movimentos</th><th>Rendimento</th><th>Valor físico</th></tr>${lines}</table><script>window.onload=()=>window.print()</script></body></html>`);
+  popup.document.close();
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
 }

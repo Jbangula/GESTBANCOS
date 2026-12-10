@@ -124,16 +124,16 @@ export function ReportForm({
 
       {!editable && (
         <p className="card p-4 text-sm">
-          Este relatório só pode ser alterado pelo administrador. O prazo de 24 horas do agente já terminou.
+          Este relatório já não pode ser alterado pelo agente. O prazo de 24 horas terminou.
         </p>
       )}
-      {editable && detail?.status === "enviado" && detail.editUntil && me.data?.ok && me.data.role !== "admin" && (
+      {editable && detail?.status === "enviado" && detail.editUntil && me.data?.ok && me.data.role === "agente" && (
         <p className="card bg-baby/30 p-4 text-sm">
-          Pode corrigir este envio até {formatWhen(detail.editUntil)}. Depois disso, só o administrador edita.
+          Pode corrigir este envio até {formatWhen(detail.editUntil)}. Depois disso, só o administrador ou supervisor edita.
         </p>
       )}
-      {editable && me.data?.ok && me.data.role === "admin" && detail?.status === "enviado" && (
-        <p className="card p-4 text-sm">Como administrador, pode corrigir este relatório sem limite de tempo.</p>
+      {editable && me.data?.ok && (me.data.role === "admin" || me.data.role === "supervisor") && detail?.status === "enviado" && (
+        <p className="card p-4 text-sm">Como {me.data.role === "admin" ? "administrador" : "supervisor"}, pode corrigir este relatório sem limite de tempo.</p>
       )}
 
       <section className="grid gap-3 sm:grid-cols-3">
@@ -250,7 +250,7 @@ export function ReportForm({
         </section>
       )}
 
-      {detail && (detail.status === "rascunho" || (me.data?.ok && me.data.role === "admin")) && (
+      {detail && (detail.status === "rascunho" || (me.data?.ok && (me.data.role === "admin" || me.data.role === "supervisor"))) && (
         <button type="button" className="btn btn-ghost w-fit" disabled={remove.isPending} onClick={() => remove.mutate()}>
           Eliminar relatório
         </button>
