@@ -9,8 +9,16 @@ import { errorText, usePublicMeta } from "@/lib/agente/hooks";
 import { Logo } from "@/components/logo";
 import { ThemeQuickToggle } from "@/components/theme";
 import { markSessionActive, readLockEmail } from "@/lib/agente/idle";
+import { readRememberedTenant, rememberTenant, readTenantPath, type TenantPath } from "@/lib/agente/tenant";
 
-export const Route = createFileRoute("/login")({ component: LoginPage });
+export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): { empresa?: string; utilizador?: string; motivo?: string } => ({
+    empresa: typeof search.empresa === "string" ? search.empresa : undefined,
+    utilizador: typeof search.utilizador === "string" ? search.utilizador : undefined,
+    motivo: typeof search.motivo === "string" ? search.motivo : undefined,
+  }),
+  component: LoginPage,
+});
 
 function LoginPage() {
   const { user, isPending } = useCurrentUserState();
@@ -21,11 +29,20 @@ function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [idleNotice, setIdleNotice] = useState(false);
+  const [tenant, setTenant] = useState<TenantPath | null>(null);
 
   useEffect(() => {
     const saved = readLockEmail();
+    const params = new URLSearchParams(window.location.search);
+    const pathTenant = readTenantPath();
+    const queryTenant = params.get("empresa") && params.get("utilizador")
+      ? { companySlug: params.get("empresa")!, username: params.get("utilizador")! }
+      : null;
+    const remembered = pathTenant ?? queryTenant ?? readRememberedTenant();
     if (saved) setIdentifier(saved);
-    setIdleNotice(new URLSearchParams(window.location.search).get("motivo") === "inactivo");
+    else if (remembered) setIdentifier(remembered.username);
+    if (remembered) setTenant(remembered);
+    setIdleNotice(params.get("motivo") === "inactivo");
   }, []);
 
   if (isPending) {
@@ -41,7 +58,7 @@ function LoginPage() {
     event.preventDefault();
     setBusy(true);
     try {
-      const resolved = await resolveLoginIdentifier({ data: identifier });
+      const resolved = await resolveLoginIdentifier({ data: { identifier, companySlug: tenant?.companySlug } });
       const result = await authClient.signIn.email({
         email: resolved.email,
         password,
@@ -52,6 +69,7 @@ function LoginPage() {
         return;
       }
       sessionStorage.setItem("grok-auth.bearer-token", result.data.token);
+      if (tenant) rememberTenant({ companySlug: tenant.companySlug, username: identifier.trim().toLowerCase() });
       markSessionActive();
       await authClient.getSession();
       window.location.assign("/");

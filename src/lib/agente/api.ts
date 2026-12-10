@@ -34,6 +34,8 @@ type Actor = {
   role: Role;
   passwordInitial: boolean;
   companyName: string;
+  companyId: string;
+  companySlug: string;
 };
 
 function fail(message: string): never {
@@ -143,8 +145,8 @@ async function seedMaster(): Promise<void> {
   `;
   if (existing.length > 0) {
     await sql`
-      insert into profiles (user_id, role, username, password_is_initial)
-      values (${existing[0].id}, 'admin', 'administrador', true)
+      insert into profiles (user_id, company_id, role, username, password_is_initial)
+      values (${existing[0].id}, 'company-legacy', 'admin', 'administrador', true)
       on conflict (user_id) do nothing
     `;
     return;
@@ -165,8 +167,8 @@ async function seedMaster(): Promise<void> {
       )
     `;
     await sql`
-      insert into profiles (user_id, role, username, password_is_initial)
-      values (${id}, 'admin', 'administrador', true)
+      insert into profiles (user_id, company_id, role, username, password_is_initial)
+      values (${id}, 'company-legacy', 'admin', 'administrador', true)
       on conflict (user_id) do nothing
     `;
   } catch (error) {
@@ -189,9 +191,9 @@ async function isPristine(sql: Sql): Promise<boolean> {
   );
 }
 
-async function companyName(sql: Sql): Promise<string> {
+async function companyName(sql: Sql, companyId = "company-legacy"): Promise<string> {
   const rows = await sql<{ company_name: string }>`
-    select company_name from settings where id = 1
+    select company_name from settings where id = 1 and company_id = ${companyId}
   `;
   return rows[0]?.company_name ?? "Agente Bancário BAI";
 }
@@ -200,7 +202,7 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
   await ensureMaster();
   const sql = await getSql();
   if (await isPristine(sql)) {
-    await sql`update settings set claim_open = true where id = 1 and claim_open = false`;
+    await sql`update settings set claim_open = true where id = 1 and company_id = 'company-legacy' and claim_open = false`;
   }
   let rows = await sql<{
     id: string;
@@ -209,10 +211,16 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
     username: string | null;
     role: Role | null;
     password_is_initial: boolean | null;
+    company_id: string | null;
+    company_slug: string | null;
+    company_name: string | null;
+    company_active: boolean | null;
   }>`
-    select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+    select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+           c.slug as company_slug, c.name as company_name, c.active as company_active
     from "user" u
     left join profiles p on p.user_id = u.id
+    left join companies c on c.id = p.company_id
     where u.id = ${userId}
     limit 1
   `;
@@ -226,8 +234,8 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
         on conflict ("id") do nothing
       `;
       await sql`
-        insert into profiles (user_id, role, username, password_is_initial)
-        values (${userId}, 'admin', 'administrador', false)
+        insert into profiles (user_id, company_id, role, username, password_is_initial)
+        values (${userId}, 'company-legacy', 'admin', 'administrador', false)
         on conflict (user_id) do nothing
       `;
       rows = await sql<{
@@ -237,10 +245,16 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
         username: string | null;
         role: Role | null;
         password_is_initial: boolean | null;
+        company_id: string | null;
+        company_slug: string | null;
+        company_name: string | null;
+        company_active: boolean | null;
       }>`
-        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+               c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
+        left join companies c on c.id = p.company_id
         where u.id = ${userId}
         limit 1
       `;
@@ -250,13 +264,13 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
   if (!rows[0].role && claim && (await isPristine(sql))) {
     const won = await sql<{ id: number }>`
       update settings set claim_open = false, updated_at = now()
-      where id = 1 and claim_open = true
+      where id = 1 and company_id = 'company-legacy' and claim_open = true
       returning id
     `;
     if (won.length > 0) {
       await sql`
-        insert into profiles (user_id, role, username, password_is_initial)
-        values (${userId}, 'admin', 'administrador', false)
+        insert into profiles (user_id, company_id, role, username, password_is_initial)
+        values (${userId}, 'company-legacy', 'admin', 'administrador', false)
         on conflict (user_id) do nothing
       `;
       rows = await sql<{
@@ -266,10 +280,16 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
         username: string | null;
         role: Role | null;
         password_is_initial: boolean | null;
+        company_id: string | null;
+        company_slug: string | null;
+        company_name: string | null;
+        company_active: boolean | null;
       }>`
-        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+               c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
+        left join companies c on c.id = p.company_id
         where u.id = ${userId}
         limit 1
       `;
@@ -277,6 +297,7 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
   }
   const row = rows[0];
   if (!row?.role || !ROLE_SET.has(row.role)) return null;
+  if (!row.company_id || !row.company_slug || !row.company_name || row.company_active !== true) return null;
   return {
     id: row.id,
     name: row.name,
@@ -284,7 +305,9 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
     email: row.email,
     role: row.role,
     passwordInitial: asBool(row.password_is_initial),
-    companyName: await companyName(sql),
+    companyName: await companyName(sql, row.company_id),
+    companyId: row.company_id,
+    companySlug: row.company_slug,
   };
 }
 
@@ -366,34 +389,55 @@ export const requestPasswordReset = createServerFn({ method: "POST" })
     `;
     if (users.length) {
       await sql`
-        insert into password_resets (id, email, status)
-        values (${randomBytes(16).toString("hex")}, ${email}, 'pendente')
+        insert into password_resets (id, company_id, email, status)
+        values (${randomBytes(16).toString("hex")}, 'company-legacy', ${email}, 'pendente')
       `;
     }
     return { ok: true as const };
   });
 
 export const resolveLoginIdentifier = createServerFn({ method: "POST" })
-  .validator((identifier: string) => identifier.trim().toLowerCase())
-  .handler(async ({ data: identifier }) => {
+  .validator((input: string | { identifier: string; companySlug?: string }) => {
+    const identifier = typeof input === "string" ? input : input.identifier;
+    return {
+      identifier: identifier.trim().toLowerCase(),
+      companySlug: typeof input === "string" ? "" : (input.companySlug ?? "").trim().toLowerCase(),
+    };
+  })
+  .handler(async ({ data }) => {
     await ensureMaster();
     const sql = await getSql();
-    if (isEmail(identifier)) return { email: identifier };
-    const username = normalizeUsername(identifier);
+    const companySlug = data.companySlug;
+    if (isEmail(data.identifier)) {
+      const users = await sql<{ email: string; company_slug: string | null }>`
+        select u.email, c.slug as company_slug
+        from "user" u
+        left join profiles p on p.user_id = u.id
+        left join companies c on c.id = p.company_id
+        where lower(u.email) = ${data.identifier}
+        limit 1
+      `;
+      return { email: users[0]?.email ?? data.identifier, companySlug: users[0]?.company_slug ?? companySlug };
+    }
+    const username = normalizeUsername(data.identifier);
     if (!isUsername(username)) fail("Indique um email ou nome de utilizador válido.");
-    const users = await sql<{ id: string; email: string; username: string | null }>`
-      select u.id, u.email, p.username
+    const users = await sql<{ id: string; email: string; username: string | null; company_slug: string | null }>`
+      select u.id, u.email, p.username, c.slug as company_slug
       from "user" u
       left join profiles p on p.user_id = u.id
-      where lower(p.username) = ${username}
+      left join companies c on c.id = p.company_id
+      where (${companySlug}::text = '' or lower(c.slug) = ${companySlug})
+        and (lower(p.username) = ${username}
          or (p.username is null and lower(regexp_replace(split_part(u.email, '@', 1), '[^a-zA-Z0-9._-]', '', 'g')) = ${username})
-      limit 1
+        )
+      limit 2
     `;
     if (!users[0]) fail("Nome de utilizador ou email incorrecto.");
+    if (!companySlug && users.length > 1) fail("Indique a empresa para este nome de utilizador.");
     if (!users[0].username) {
-      await sql`update profiles set username = ${username} where user_id = ${users[0].id} and username is null`;
+      await sql`update profiles set username = ${username} where user_id = ${users[0].id} and company_id = (select company_id from profiles where user_id = ${users[0].id}) and username is null`;
     }
-    return { email: users[0].email };
+    return { email: users[0].email, companySlug: users[0].company_slug ?? companySlug };
   });
 
 export const loadMe = createServerFn({ method: "GET" })
@@ -446,7 +490,8 @@ export const listMovements = createServerFn({ method: "GET" })
     }>`
       select id, name, group_name, payer, unit_value, sort_order, active
       from movements
-      where ${includeInactive}::boolean or active = true
+      where company_id = ${actor.companyId}
+        and (${includeInactive}::boolean or active = true)
       order by sort_order, name
     `;
     return rows.map((row) => ({
@@ -493,23 +538,24 @@ export const saveMovement = createServerFn({ method: "POST" })
     if (data.id) {
       const updated = await sql`
         update movements
-        set name = ${data.name},
+        set company_id = company_id,
+            name = ${data.name},
             group_name = ${data.groupName},
             payer = ${data.payer},
             unit_value = ${data.unitValue}
-        where id = ${data.id}
+        where id = ${data.id} and company_id = ${actor.companyId}
         returning id
       `;
       if (!updated.length) fail("Movimento não encontrado.");
       return { id: data.id };
     }
     const order = await sql<{ next: number }>`
-      select coalesce(max(sort_order), 0) + 10 as next from movements
+      select coalesce(max(sort_order), 0) + 10 as next from movements where company_id = ${actor.companyId}
     `;
     const id = randomBytes(8).toString("hex");
     await sql`
-      insert into movements (id, name, group_name, payer, unit_value, sort_order, active)
-      values (${id}, ${data.name}, ${data.groupName}, ${data.payer}, ${data.unitValue}, ${num(order[0]?.next) || 10}, true)
+      insert into movements (id, company_id, name, group_name, payer, unit_value, sort_order, active)
+      values (${id}, ${actor.companyId}, ${data.name}, ${data.groupName}, ${data.payer}, ${data.unitValue}, ${num(order[0]?.next) || 10}, true)
     `;
     return { id };
   });
@@ -521,7 +567,7 @@ export const setMovementActive = createServerFn({ method: "POST" })
     const actor = await requireActor(context.userId);
     assertRole(actor, ["admin"]);
     const sql = await getSql();
-    await sql`update movements set active = ${data.active} where id = ${data.id}`;
+    await sql`update movements set active = ${data.active} where id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -533,12 +579,12 @@ export const deleteMovement = createServerFn({ method: "POST" })
     assertRole(actor, ["admin"]);
     const sql = await getSql();
     const used = await sql<{ n: number }>`
-      select count(*)::int as n from report_lines where movement_id = ${id}
+      select count(*)::int as n from report_lines where movement_id = ${id} and company_id = ${actor.companyId}
     `;
     if (num(used[0]?.n) > 0) {
       fail("Este movimento já foi usado em relatórios. Arquive-o em vez de eliminar.");
     }
-    await sql`delete from movements where id = ${id}`;
+    await sql`delete from movements where id = ${id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -579,8 +625,9 @@ export const listReports = createServerFn({ method: "POST" })
              coalesce(sum(case when l.payer_snapshot = 'MISTO' then l.quantity * l.unit_value_snapshot else 0 end), 0) as misto
       from reports r
       join "user" u on u.id = r.user_id
-      left join report_lines l on l.report_id = r.id
-      where r.business_date between ${data.from} and ${data.to}
+      left join report_lines l on l.report_id = r.id and l.company_id = r.company_id
+      where r.company_id = ${actor.companyId}
+        and r.business_date between ${data.from} and ${data.to}
         and (${data.drafts}::boolean or r.status = 'enviado')
         and (${scope}::text = 'all' or r.user_id = ${scope})
       group by r.id, r.user_id, u.name, r.business_date, r.status, r.submitted_at,
@@ -637,7 +684,7 @@ export const getReport = createServerFn({ method: "POST" })
              r.recipient_email, r.physical_value, r.note, r.status, r.submitted_at, r.updated_at
       from reports r
       join "user" u on u.id = r.user_id
-      where r.id = ${id}
+      where r.id = ${id} and r.company_id = ${actor.companyId}
       limit 1
     `;
     const report = reports[0];
@@ -656,6 +703,7 @@ export const getReport = createServerFn({ method: "POST" })
     }>`
       select id, name, group_name, payer, unit_value, sort_order, active
       from movements
+      where company_id = ${actor.companyId}
       order by sort_order
     `;
     const lines = await sql<{
@@ -667,7 +715,7 @@ export const getReport = createServerFn({ method: "POST" })
     }>`
       select movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
       from report_lines
-      where report_id = ${id}
+      where report_id = ${id} and company_id = ${actor.companyId}
     `;
     const byId = new Map(lines.map((line) => [line.movement_id, line]));
     const freeze = report.status === "enviado";
@@ -708,14 +756,14 @@ export const getReport = createServerFn({ method: "POST" })
       editable,
       editUntil,
       lines: merged,
-      companyName: await companyName(sql),
+      companyName: await companyName(sql, actor.companyId),
     };
   });
 
 export const blankReport = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<ReportLine[]> => {
-    await requireActor(context.userId);
+    const actor = await requireActor(context.userId);
     const sql = await getSql();
     const movements = await sql<{
       id: string;
@@ -727,7 +775,7 @@ export const blankReport = createServerFn({ method: "GET" })
     }>`
       select id, name, group_name, payer, unit_value, active
       from movements
-      where active = true
+      where company_id = ${actor.companyId} and active = true
       order by sort_order
     `;
     return movements.map((movement) => ({
@@ -808,7 +856,7 @@ export const saveReport = createServerFn({ method: "POST" })
         status: "rascunho" | "enviado";
         submitted_at: string | null;
       }>`
-        select id, user_id, status, submitted_at from reports where id = ${reportId} limit 1
+        select id, user_id, status, submitted_at from reports where id = ${reportId} and company_id = ${actor.companyId} limit 1
       `;
       existing = found[0] ?? null;
       if (!existing) fail("Relatório não encontrado.");
@@ -824,7 +872,7 @@ export const saveReport = createServerFn({ method: "POST" })
       unit_value: string;
       active: boolean;
     }>`
-      select id, name, payer, unit_value, active from movements
+      select id, name, payer, unit_value, active from movements where company_id = ${actor.companyId}
     `;
     const catalogById = new Map(catalog.map((item) => [item.id, item]));
     const previous = reportId
@@ -835,7 +883,7 @@ export const saveReport = createServerFn({ method: "POST" })
           name_snapshot: string;
         }>`
           select movement_id, unit_value_snapshot, payer_snapshot, name_snapshot
-          from report_lines where report_id = ${reportId}
+          from report_lines where report_id = ${reportId} and company_id = ${actor.companyId}
         `
       : [];
     const previousById = new Map(previous.map((line) => [line.movement_id, line]));
@@ -876,9 +924,9 @@ export const saveReport = createServerFn({ method: "POST" })
       reportId = randomBytes(16).toString("hex");
       await sql`
         insert into reports (
-          id, user_id, business_date, recipient_email, physical_value, note, status, submitted_at, edited_by
+          id, company_id, user_id, business_date, recipient_email, physical_value, note, status, submitted_at, edited_by
         ) values (
-          ${reportId}, ${ownerId}, ${data.businessDate}, ${sealedEmail}, ${data.physical},
+          ${reportId}, ${actor.companyId}, ${ownerId}, ${data.businessDate}, ${sealedEmail}, ${data.physical},
           ${sealedNote}, ${status}, ${submittedAt}, ${actor.id}
         )
       `;
@@ -893,16 +941,16 @@ export const saveReport = createServerFn({ method: "POST" })
           submitted_at = ${submittedAt},
           updated_at = now(),
           edited_by = ${actor.id}
-        where id = ${reportId}
+        where id = ${reportId} and company_id = ${actor.companyId}
       `;
-      await sql`delete from report_lines where report_id = ${reportId}`;
+      await sql`delete from report_lines where report_id = ${reportId} and company_id = ${actor.companyId}`;
     }
     for (const line of nextLines) {
       await sql`
         insert into report_lines (
-          id, report_id, movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
+          id, company_id, report_id, movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
         ) values (
-          ${randomBytes(16).toString("hex")}, ${reportId}, ${line.movementId}, ${line.quantity},
+          ${randomBytes(16).toString("hex")}, ${actor.companyId}, ${reportId}, ${line.movementId}, ${line.quantity},
           ${line.unit}, ${line.payer}, ${line.name}
         )
       `;
@@ -917,7 +965,7 @@ export const deleteReport = createServerFn({ method: "POST" })
     const actor = await requireActor(context.userId);
     const sql = await getSql();
     const found = await sql<{ user_id: string; status: string; submitted_at: string | null }>`
-      select user_id, status, submitted_at from reports where id = ${id} limit 1
+      select user_id, status, submitted_at from reports where id = ${id} and company_id = ${actor.companyId} limit 1
     `;
     const report = found[0];
     if (!report) fail("Relatório não encontrado.");
@@ -925,7 +973,7 @@ export const deleteReport = createServerFn({ method: "POST" })
       if (report.user_id !== actor.id) fail("Não pode eliminar este relatório.");
       if (report.status === "enviado") fail("Depois de enviado, só o administrador ou supervisor pode eliminar.");
     }
-    await sql`delete from reports where id = ${id}`;
+    await sql`delete from reports where id = ${id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -941,6 +989,7 @@ export const listAgents = createServerFn({ method: "GET" })
       select u.id, u.name, u.email, p.role
       from profiles p
       join "user" u on u.id = p.user_id
+      where p.company_id = ${actor.companyId}
       order by u.name
     `;
     return rows;
@@ -979,14 +1028,14 @@ export const saveReconciliation = createServerFn({ method: "POST" })
     assertRole(actor, ["admin", "supervisor"]);
     const sql = await getSql();
     const target = await sql<{ id: string }>`
-      select user_id as id from profiles where user_id = ${data.userId} limit 1
+      select user_id as id from profiles where user_id = ${data.userId} and company_id = ${actor.companyId} limit 1
     `;
     if (!target.length) fail("Utilizador não encontrado.");
     const note = seal(data.note);
     const justification = seal(data.justificacaoSaida);
     const existing = await sql<{ id: string }>`
       select id from reconciliations
-      where user_id = ${data.userId} and business_date = ${data.businessDate}
+      where company_id = ${actor.companyId} and user_id = ${data.userId} and business_date = ${data.businessDate}
       limit 1
     `;
     if (existing[0]) {
@@ -1000,17 +1049,17 @@ export const saveReconciliation = createServerFn({ method: "POST" })
           note = ${note},
           created_by = ${actor.id},
           updated_at = now()
-        where id = ${existing[0].id}
+        where id = ${existing[0].id} and company_id = ${actor.companyId}
       `;
       return { id: existing[0].id };
     }
     const id = randomBytes(16).toString("hex");
     await sql`
       insert into reconciliations (
-        id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
+        id, company_id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
         justified_exit, justified_exit_note, note, created_by
       ) values (
-        ${id}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
+        ${id}, ${actor.companyId}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
         ${data.valorEmMao}, ${data.valorEmConta}, ${data.saidaJustificada},
         ${justification}, ${note}, ${actor.id}
       )
@@ -1047,7 +1096,8 @@ export const listReconciliations = createServerFn({ method: "POST" })
              c.justified_exit, c.justified_exit_note, c.note, c.updated_at
       from reconciliations c
       join "user" u on u.id = c.user_id
-      where c.business_date between ${data.from} and ${data.to}
+      where c.company_id = ${actor.companyId}
+        and c.business_date between ${data.from} and ${data.to}
         and (${scope}::text = 'all' or c.user_id = ${scope})
       order by c.business_date desc, u.name
     `;
@@ -1085,7 +1135,7 @@ export const deleteReconciliation = createServerFn({ method: "POST" })
     assertRole(actor, ["admin", "supervisor"]);
     const sql = await getSql();
     const deleted = await sql`
-      delete from reconciliations where id = ${id} returning id
+      delete from reconciliations where id = ${id} and company_id = ${actor.companyId} returning id
     `;
     if (!deleted.length) fail("Reconciliação não encontrada.");
     return { ok: true as const };
@@ -1131,14 +1181,14 @@ export const createMember = createServerFn({ method: "POST" })
         )
       `;
       await sql`
-        insert into profiles (user_id, role, username, password_is_initial)
-        values (${id}, ${data.role}, ${data.username}, false)
+        insert into profiles (user_id, company_id, role, username, password_is_initial)
+        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false)
       `;
     } catch (error) {
       if (isUnique(error)) fail("Já existe um utilizador com este email ou nome de utilizador.");
       throw error;
     }
-    await sql`update settings set claim_open = false, updated_at = now() where id = 1`;
+    await sql`update settings set claim_open = false, updated_at = now() where id = 1 and company_id = ${actor.companyId}`;
     return { id };
   });
 
@@ -1160,12 +1210,13 @@ export const listTeam = createServerFn({ method: "GET" })
       select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at
       from profiles p
       join "user" u on u.id = p.user_id
+      where p.company_id = ${actor.companyId}
       order by u.name
     `;
     const resets = await sql<PendingReset>`
       select id, email, created_at as "createdAt"
       from password_resets
-      where status = 'pendente'
+      where company_id = ${actor.companyId} and status = 'pendente'
       order by created_at desc
       limit 50
     `;
@@ -1201,10 +1252,10 @@ export const updateMember = createServerFn({ method: "POST" })
     const sql = await getSql();
     if (data.role !== "admin") {
       const admins = await sql<{ n: number }>`
-        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${data.id}
+        select count(*)::int as n from profiles where company_id = ${actor.companyId} and role = 'admin' and user_id <> ${data.id}
       `;
       const current = await sql<{ role: Role }>`
-        select role from profiles where user_id = ${data.id} limit 1
+        select role from profiles where user_id = ${data.id} and company_id = ${actor.companyId} limit 1
       `;
       if (current[0]?.role === "admin" && num(admins[0]?.n) === 0) {
         fail("Tem de permanecer pelo menos um administrador.");
@@ -1213,13 +1264,13 @@ export const updateMember = createServerFn({ method: "POST" })
     try {
       await sql`
         update "user" set name = ${data.name}, email = ${data.email}, "updatedAt" = now()
-        where id = ${data.id}
+        where id = ${data.id} and exists (select 1 from profiles p where p.user_id = ${data.id} and p.company_id = ${actor.companyId})
       `;
     } catch (error) {
       if (isUnique(error)) fail("Já existe um utilizador com este email.");
       throw error;
     }
-    await sql`update profiles set role = ${data.role}, username = ${data.username} where user_id = ${data.id}`;
+    await sql`update profiles set role = ${data.role}, username = ${data.username} where user_id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -1235,10 +1286,14 @@ export const resetMemberPassword = createServerFn({ method: "POST" })
     const actor = await requireActor(context.userId);
     assertRole(actor, ["admin"]);
     const sql = await getSql();
+    const target = await sql<{ id: string }>`
+      select user_id as id from profiles where user_id = ${data.id} and company_id = ${actor.companyId} limit 1
+    `;
+    if (!target.length) fail("Utilizador não encontrado.");
     await setPassword(sql, data.id, data.password);
     const initial = data.id === actor.id ? false : false;
     await sql`
-      update profiles set password_is_initial = ${initial} where user_id = ${data.id}
+      update profiles set password_is_initial = ${initial} where user_id = ${data.id} and company_id = ${actor.companyId}
     `;
     if (data.id !== actor.id) {
       await sql`delete from "session" where "userId" = ${data.id}`;
@@ -1247,7 +1302,7 @@ export const resetMemberPassword = createServerFn({ method: "POST" })
       await sql`
         update password_resets
         set status = 'concluido', resolved_at = now()
-        where lower(email) = ${data.email.toLowerCase()} and status = 'pendente'
+        where company_id = ${actor.companyId} and lower(email) = ${data.email.toLowerCase()} and status = 'pendente'
       `;
     }
     return { ok: true as const };
@@ -1262,18 +1317,19 @@ export const deleteMember = createServerFn({ method: "POST" })
     if (id === actor.id) fail("Elimine a sua conta em Definições, com confirmação.");
     const sql = await getSql();
     const role = await sql<{ role: Role; email: string }>`
-      select p.role, u.email from profiles p join "user" u on u.id = p.user_id where p.user_id = ${id} limit 1
+      select p.role, u.email from profiles p join "user" u on u.id = p.user_id where p.user_id = ${id} and p.company_id = ${actor.companyId} limit 1
     `;
     if (role[0]?.role === "admin") {
       const others = await sql<{ n: number }>`
-        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${id}
+        select count(*)::int as n from profiles where company_id = ${actor.companyId} and role = 'admin' and user_id <> ${id}
       `;
       if (num(others[0]?.n) === 0) fail("Não pode eliminar o último administrador.");
     }
-    const email = role[0]?.email?.toLowerCase();
-    await sql`delete from "user" where id = ${id}`;
+    if (!role[0]) fail("Utilizador não encontrado.");
+    const email = role[0].email?.toLowerCase();
+    await sql`delete from "user" where id = ${id} and exists (select 1 from profiles p where p.user_id = ${id} and p.company_id = ${actor.companyId})`;
     if (email) {
-      await sql`delete from password_resets where lower(email) = ${email}`;
+      await sql`delete from password_resets where company_id = ${actor.companyId} and lower(email) = ${email}`;
     }
     return { ok: true as const };
   });
@@ -1289,7 +1345,7 @@ export const updateCompany = createServerFn({ method: "POST" })
     const actor = await requireActor(context.userId);
     assertRole(actor, ["admin"]);
     const sql = await getSql();
-    await sql`update settings set company_name = ${data}, updated_at = now() where id = 1`;
+    await sql`update settings set company_name = ${data}, updated_at = now() where id = 1 and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -1316,7 +1372,7 @@ export const changeOwnPassword = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ context, data }) => {
-    await requireActor(context.userId);
+    const actor = await requireActor(context.userId);
     const sql = await getSql();
     const accounts = await sql<{ password: string | null }>`
       select password from "account"
@@ -1329,7 +1385,7 @@ export const changeOwnPassword = createServerFn({ method: "POST" })
     if (!valid) fail("A palavra-passe actual está incorrecta.");
     await setPassword(sql, context.userId, data.nextPassword);
     await sql`
-      update profiles set password_is_initial = false where user_id = ${context.userId}
+      update profiles set password_is_initial = false where user_id = ${context.userId} and company_id = ${actor.companyId}
     `;
     return { ok: true as const };
   });
@@ -1342,7 +1398,7 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
     const sql = await getSql();
     if (actor.role === "admin") {
       const others = await sql<{ n: number }>`
-        select count(*)::int as n from profiles where role = 'admin' and user_id <> ${actor.id}
+        select count(*)::int as n from profiles where company_id = ${actor.companyId} and role = 'admin' and user_id <> ${actor.id}
       `;
       if (num(others[0]?.n) === 0) {
         fail("Crie outro administrador antes de eliminar a única conta de administração.");

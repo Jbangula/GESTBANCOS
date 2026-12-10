@@ -27,7 +27,7 @@ import { toast } from "sonner";
 const NAV: { to: string; label: string; icon: typeof Files; roles: Role[] }[] = [
   { to: "/", label: "Painel", icon: LayoutDashboard, roles: ["admin", "supervisor", "agente"] },
   { to: "/relatorios", label: "Relatórios", icon: Files, roles: ["admin", "supervisor", "agente"] },
-  { to: "/reconciliacao", label: "Reconciliação", icon: Scale, roles: ["admin", "supervisor"] },
+  { to: "/reconciliacao", label: "Reconciliação", icon: Scale, roles: ["admin", "supervisor", "agente"] },
   { to: "/movimentos", label: "Movimentos", icon: SlidersHorizontal, roles: ["admin"] },
   { to: "/equipa", label: "Equipa", icon: Users, roles: ["admin"] },
   { to: "/definicoes", label: "Definições", icon: Settings, roles: ["admin", "supervisor", "agente"] },

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AndroidRouteImport } from './routes/android'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as CompanySlugUsernameRouteImport } from './routes/$companySlug/$username'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppDefinicoesRouteImport } from './routes/_app/definicoes'
 import { Route as AppEquipaRouteImport } from './routes/_app/equipa'
@@ -34,6 +35,11 @@ const AndroidRoute = AndroidRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompanySlugUsernameRoute = CompanySlugUsernameRouteImport.update({
+  id: '/$companySlug/$username',
+  path: '/$companySlug/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -86,6 +92,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/android': typeof AndroidRoute
   '/login': typeof LoginRoute
+  '/$companySlug/$username': typeof CompanySlugUsernameRoute
   '/definicoes': typeof AppDefinicoesRoute
   '/equipa': typeof AppEquipaRoute
   '/movimentos': typeof AppMovimentosRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/android': typeof AndroidRoute
   '/login': typeof LoginRoute
+  '/$companySlug/$username': typeof CompanySlugUsernameRoute
   '/definicoes': typeof AppDefinicoesRoute
   '/equipa': typeof AppEquipaRoute
   '/movimentos': typeof AppMovimentosRoute
@@ -113,6 +121,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/android': typeof AndroidRoute
   '/login': typeof LoginRoute
+  '/$companySlug/$username': typeof CompanySlugUsernameRoute
   '/_app/definicoes': typeof AppDefinicoesRoute
   '/_app/equipa': typeof AppEquipaRoute
   '/_app/movimentos': typeof AppMovimentosRoute
@@ -129,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/android'
     | '/login'
+    | '/$companySlug/$username'
     | '/definicoes'
     | '/equipa'
     | '/movimentos'
@@ -141,6 +151,7 @@ export interface FileRouteTypes {
   to:
     | '/android'
     | '/login'
+    | '/$companySlug/$username'
     | '/definicoes'
     | '/equipa'
     | '/movimentos'
@@ -155,6 +166,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/android'
     | '/login'
+    | '/$companySlug/$username'
     | '/_app/definicoes'
     | '/_app/equipa'
     | '/_app/movimentos'
@@ -170,6 +182,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AndroidRoute: typeof AndroidRoute
   LoginRoute: typeof LoginRoute
+  CompanySlugUsernameRoute: typeof CompanySlugUsernameRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -194,6 +207,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$companySlug/$username': {
+      id: '/$companySlug/$username'
+      path: '/$companySlug/$username'
+      fullPath: '/$companySlug/$username'
+      preLoaderRoute: typeof CompanySlugUsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -290,6 +310,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AndroidRoute: AndroidRoute,
   LoginRoute: LoginRoute,
+  CompanySlugUsernameRoute: CompanySlugUsernameRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
