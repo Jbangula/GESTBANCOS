@@ -120,6 +120,7 @@ export function TeamView() {
   const [accessStart, setAccessStart] = useState("");
   const [accessEnd, setAccessEnd] = useState("");
   const [accessDays, setAccessDays] = useState("");
+  const [saldoInicial, setSaldoInicial] = useState("0");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["team"] });
   const create = useMutation({
     mutationFn: () =>
@@ -134,6 +135,7 @@ export function TeamView() {
           accessStart: accessStart || null,
           accessEnd: accessEnd || null,
           accessDays,
+          saldoInicial: Number(saldoInicial.replace(",", ".")) || 0,
         },
       }),
     onSuccess: async () => {
@@ -145,6 +147,7 @@ export function TeamView() {
       setAccessStart("");
       setAccessEnd("");
       setAccessDays("");
+      setSaldoInicial("0");
       toast.success("Utilizador criado. Já pode entrar com o email e a palavra-passe.");
       await refresh();
     },
@@ -221,6 +224,21 @@ export function TeamView() {
           />
         </div>
         <div className="md:col-span-2">
+          <label>
+            <span className="label">Saldo inicial (Kz)</span>
+            <input
+              className="field num"
+              inputMode="decimal"
+              value={saldoInicial}
+              onChange={(event) => setSaldoInicial(event.target.value)}
+              placeholder="0,00"
+            />
+            <span className="hint">
+              Será pré-preenchido em novas reconciliações deste utilizador.
+            </span>
+          </label>
+        </div>
+        <div className="md:col-span-2">
           <PermissionFields permissions={permissions} setPermissions={setPermissions} />
         </div>
         <div className="md:col-span-2">
@@ -264,6 +282,7 @@ function MemberCard({
   const [accessDays, setAccessDays] = useState(
     member.accessDays === "1,2,3,4,5,6,7" ? "" : member.accessDays,
   );
+  const [saldoInicial, setSaldoInicial] = useState(String(member.saldoInicial).replace(".", ","));
   const save = useMutation({
     mutationFn: () =>
       updateMember({
@@ -277,6 +296,7 @@ function MemberCard({
           accessStart: accessStart || null,
           accessEnd: accessEnd || null,
           accessDays,
+          saldoInicial: Number(saldoInicial.replace(",", ".")) || 0,
         },
       }),
     onSuccess: async () => {
@@ -347,6 +367,16 @@ function MemberCard({
         setEnd={setAccessEnd}
         setDays={setAccessDays}
       />
+      <label>
+        <span className="label">Saldo inicial (Kz)</span>
+        <input
+          className="field num"
+          inputMode="decimal"
+          value={saldoInicial}
+          onChange={(event) => setSaldoInicial(event.target.value)}
+          placeholder="0,00"
+        />
+      </label>
       <PermissionFields permissions={permissions} setPermissions={setPermissions} />
       <div className="flex flex-wrap gap-2">
         <button

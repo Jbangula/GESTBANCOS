@@ -128,6 +128,7 @@ export type TeamMember = {
   accessStart: string | null;
   accessEnd: string | null;
   accessDays: string;
+  saldoInicial: number;
 };
 
 export type PendingReset = {
@@ -136,4 +137,10 @@ export type PendingReset = {
   createdAt: string;
 };
 
-export type AgentOption = { id: string; name: string; email: string; role: Role };
+export type AgentOption = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  saldoInicial: number;
+};

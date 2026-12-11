@@ -903,6 +903,7 @@ export const blankReport = createServerFn({ method: "GET" })
 
 type SaveReportInput = {
   id?: string;
+  userId?: string;
   businessDate: string;
   recipientEmail: string;
   physicalRaw: string;
@@ -943,6 +944,7 @@ export const saveReport = createServerFn({ method: "POST" })
     }
     return {
       id: input.id?.trim() || undefined,
+      userId: input.userId?.trim() || undefined,
       businessDate: input.businessDate,
       recipientEmail,
       physical,
@@ -976,7 +978,18 @@ export const saveReport = createServerFn({ method: "POST" })
         fail("O prazo de 24 horas para editar este relatório já terminou.");
       }
     }
-    const ownerId = existing?.user_id ?? actor.id;
+    const requestedOwnerId = data.userId || actor.id;
+    if (!existing && requestedOwnerId !== actor.id && actor.role !== "admin") {
+      fail("Só um administrador pode criar relatórios em nome de outro utilizador.");
+    }
+    const owner = await sql<{ id: string }>`
+      select user_id as id
+      from profiles
+      where user_id = ${requestedOwnerId} and company_id = ${actor.companyId}
+      limit 1
+    `;
+    if (!owner.length) fail("Agente não encontrado.");
+    const ownerId = existing?.user_id ?? requestedOwnerId;
     const catalog = await sql<{
       id: string;
       name: string;
@@ -1098,16 +1111,42 @@ export const listAgents = createServerFn({ method: "GET" })
     const actor = await requireActor(context.userId);
     const sql = await getSql();
     if (actor.role === "agente") {
-      return [{ id: actor.id, name: actor.name, email: actor.email, role: actor.role }];
+      const balance = await sql<{ initial_balance: string | null }>`
+        select initial_balance
+        from profiles
+        where user_id = ${actor.id} and company_id = ${actor.companyId}
+        limit 1
+      `;
+      return [
+        {
+          id: actor.id,
+          name: actor.name,
+          email: actor.email,
+          role: actor.role,
+          saldoInicial: num(balance[0]?.initial_balance),
+        },
+      ];
     }
-    const rows = await sql<{ id: string; name: string; email: string; role: Role }>`
-      select u.id, u.name, u.email, p.role
+    const rows = await sql<{
+      id: string;
+      name: string;
+      email: string;
+      role: Role;
+      initial_balance: string | null;
+    }>`
+      select u.id, u.name, u.email, p.role, p.initial_balance
       from profiles p
       join "user" u on u.id = p.user_id
       where p.company_id = ${actor.companyId}
       order by u.name
     `;
-    return rows;
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      saldoInicial: num(row.initial_balance),
+    }));
   });
 
 type ReconInput = {
@@ -1266,6 +1305,7 @@ type NewUser = {
   accessStart?: string | null;
   accessEnd?: string | null;
   accessDays?: string;
+  saldoInicial?: number;
 };
 
 const PERMISSIONS: Permission[] = [
@@ -1317,6 +1357,7 @@ export const createMember = createServerFn({ method: "POST" })
     if (input.role !== "agente" && input.role !== "supervisor" && input.role !== "admin") {
       fail("Perfil inválido.");
     }
+    const saldoInicial = cleanMoney(input.saldoInicial ?? 0, "Saldo inicial");
     const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
     return {
       name,
@@ -1324,6 +1365,7 @@ export const createMember = createServerFn({ method: "POST" })
       email,
       password,
       role: input.role,
+      saldoInicial,
       permissions: input.permissions ?? [],
       ...access,
     };
@@ -1350,8 +1392,8 @@ export const createMember = createServerFn({ method: "POST" })
         )
       `;
       await sql`
-        insert into profiles (user_id, company_id, role, username, password_is_initial, access_start, access_end, access_days, can_edit_reports, can_delete_reports, can_edit_reconciliations, can_delete_reconciliations, can_manage_movements, can_manage_team)
-        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false, ${data.start}, ${data.end}, ${data.days}, ${permissionFlags(data.permissions).can_edit_reports}, ${permissionFlags(data.permissions).can_delete_reports}, ${permissionFlags(data.permissions).can_edit_reconciliations}, ${permissionFlags(data.permissions).can_delete_reconciliations}, ${permissionFlags(data.permissions).can_manage_movements}, ${permissionFlags(data.permissions).can_manage_team})
+        insert into profiles (user_id, company_id, role, username, password_is_initial, initial_balance, access_start, access_end, access_days, can_edit_reports, can_delete_reports, can_edit_reconciliations, can_delete_reconciliations, can_manage_movements, can_manage_team)
+        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false, ${data.saldoInicial}, ${data.start}, ${data.end}, ${data.days}, ${permissionFlags(data.permissions).can_edit_reports}, ${permissionFlags(data.permissions).can_delete_reports}, ${permissionFlags(data.permissions).can_edit_reconciliations}, ${permissionFlags(data.permissions).can_delete_reconciliations}, ${permissionFlags(data.permissions).can_manage_movements}, ${permissionFlags(data.permissions).can_manage_team})
       `;
     } catch (error) {
       if (isUnique(error)) fail("Já existe um utilizador com este email ou nome de utilizador.");
@@ -1378,6 +1420,7 @@ export const listTeam = createServerFn({ method: "GET" })
       access_start: string | null;
       access_end: string | null;
       access_days: string | null;
+      initial_balance: string | null;
       can_edit_reports: boolean | null;
       can_delete_reports: boolean | null;
       can_edit_reconciliations: boolean | null;
@@ -1385,7 +1428,7 @@ export const listTeam = createServerFn({ method: "GET" })
       can_manage_movements: boolean | null;
       can_manage_team: boolean | null;
     }>`
-      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at, p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports, p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team
+      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at, p.initial_balance, p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports, p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team
       from profiles p
       join "user" u on u.id = p.user_id
       where p.company_id = ${actor.companyId}
@@ -1411,6 +1454,7 @@ export const listTeam = createServerFn({ method: "GET" })
         accessStart: member.access_start,
         accessEnd: member.access_end,
         accessDays: member.access_days || "1,2,3,4,5,6,7",
+        saldoInicial: num(member.initial_balance),
       })),
     };
   });
@@ -1428,6 +1472,7 @@ export const updateMember = createServerFn({ method: "POST" })
       accessStart?: string | null;
       accessEnd?: string | null;
       accessDays?: string;
+      saldoInicial?: number;
     }) => {
       const name = input.name?.trim() ?? "";
       const username = normalizeUsername(input.username ?? "");
@@ -1436,6 +1481,7 @@ export const updateMember = createServerFn({ method: "POST" })
       if (!isEmail(email)) fail("Email inválido.");
       if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
       if (!ROLE_SET.has(input.role)) fail("Perfil inválido.");
+      const saldoInicial = cleanMoney(input.saldoInicial ?? 0, "Saldo inicial");
       const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
       return {
         id: input.id,
@@ -1443,6 +1489,7 @@ export const updateMember = createServerFn({ method: "POST" })
         username,
         email,
         role: input.role,
+        saldoInicial,
         permissions: input.permissions ?? [],
         ...access,
       };
@@ -1472,7 +1519,7 @@ export const updateMember = createServerFn({ method: "POST" })
       if (isUnique(error)) fail("Já existe um utilizador com este email.");
       throw error;
     }
-    await sql`update profiles set role = ${data.role}, username = ${data.username}, access_start = ${data.start}, access_end = ${data.end}, access_days = ${data.days}, can_edit_reports = ${permissionFlags(data.permissions).can_edit_reports}, can_delete_reports = ${permissionFlags(data.permissions).can_delete_reports}, can_edit_reconciliations = ${permissionFlags(data.permissions).can_edit_reconciliations}, can_delete_reconciliations = ${permissionFlags(data.permissions).can_delete_reconciliations}, can_manage_movements = ${permissionFlags(data.permissions).can_manage_movements}, can_manage_team = ${permissionFlags(data.permissions).can_manage_team} where user_id = ${data.id} and company_id = ${actor.companyId}`;
+    await sql`update profiles set role = ${data.role}, username = ${data.username}, initial_balance = ${data.saldoInicial}, access_start = ${data.start}, access_end = ${data.end}, access_days = ${data.days}, can_edit_reports = ${permissionFlags(data.permissions).can_edit_reports}, can_delete_reports = ${permissionFlags(data.permissions).can_delete_reports}, can_edit_reconciliations = ${permissionFlags(data.permissions).can_edit_reconciliations}, can_delete_reconciliations = ${permissionFlags(data.permissions).can_delete_reconciliations}, can_manage_movements = ${permissionFlags(data.permissions).can_manage_movements}, can_manage_team = ${permissionFlags(data.permissions).can_manage_team} where user_id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 

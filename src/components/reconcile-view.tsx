@@ -47,6 +47,7 @@ export function ReconcileView() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const selectedUser =
     userId || (me.data?.ok && me.data.role === "agente" ? me.data.id : agents.data?.[0]?.id || "");
+  const selectedAgent = agents.data?.find((agent) => agent.id === selectedUser);
   const sourceReports = useQuery({
     queryKey: ["recon-report-source", selectedUser, businessDate],
     queryFn: () =>
@@ -61,6 +62,11 @@ export function ReconcileView() {
     if (reportPhysical != null && !mao && !editingId)
       setMao(String(reportPhysical).replace(".", ","));
   }, [reportPhysical, mao, editingId]);
+  useEffect(() => {
+    if (!editingId && selectedAgent) {
+      setInicial(String(selectedAgent.saldoInicial).replace(".", ","));
+    }
+  }, [editingId, selectedAgent]);
   const preview = useMemo(() => {
     const valorInicial = parseMoneyInput(inicial) ?? 0;
     const valorEmMao = parseMoneyInput(mao) ?? 0;
@@ -175,7 +181,13 @@ export function ReconcileView() {
               disabled={me.data?.ok === true && me.data.role === "agente"}
             >
               {(me.data?.ok && me.data.role === "agente"
-                ? [{ id: me.data.id, name: me.data.name }]
+                ? [
+                    {
+                      id: me.data.id,
+                      name: me.data.name,
+                      saldoInicial: selectedAgent?.saldoInicial ?? 0,
+                    },
+                  ]
                 : (agents.data ?? [])
               ).map((agent) => (
                 <option key={agent.id} value={agent.id}>
@@ -202,6 +214,11 @@ export function ReconcileView() {
               onChange={(event) => setInicial(event.target.value)}
               placeholder="0,00"
             />
+            {!editingId && selectedAgent && (
+              <span className="hint">
+                Pré-preenchido do perfil: {money(selectedAgent.saldoInicial)}. Pode ser editado.
+              </span>
+            )}
           </label>
           <label>
             <span className="label">Valor em mão</span>
