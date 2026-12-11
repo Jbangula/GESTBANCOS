@@ -19,6 +19,14 @@ const tooltipStyle = {
   border: "1px solid var(--color-line)",
   borderRadius: 12,
   color: "var(--color-ink)",
+  fontWeight: 600,
+};
+
+/** Rótulos dos eixos: maior e com contraste forte em tema claro e escuro */
+const axisTick = {
+  fill: "var(--color-ink)",
+  fontSize: 14,
+  fontWeight: 600 as const,
 };
 
 function rangeFor(period: string) {
@@ -55,12 +63,12 @@ export function DashboardView() {
   return (
     <div className="grid gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-sm font-semibold tracking-[0.14em] text-baby-deep">RENDIMENTO</p>
           <h1 className="text-3xl sm:text-4xl">Painel de movimentos</h1>
           <p className="hint mt-1">Actualiza sozinho a cada poucos segundos. O valor físico não entra na soma.</p>
         </div>
-        <Link to="/relatorios/novo" className="btn btn-primary">Novo relatório</Link>
+        <Link to="/relatorios/novo" className="btn btn-primary shrink-0">Novo relatório</Link>
       </header>
 
       {me.data?.ok && me.data.passwordInitial && (
@@ -82,7 +90,7 @@ export function DashboardView() {
           </button>
         ))}
         {role !== "agente" && (
-          <select className="select max-w-xs" value={agentId} onChange={(event) => setAgentId(event.target.value)} aria-label="Filtrar agente">
+          <select className="select max-w-full sm:max-w-xs" value={agentId} onChange={(event) => setAgentId(event.target.value)} aria-label="Filtrar agente">
             <option value="all">Todos os agentes</option>
             {(agents.data ?? []).map((agent) => (
               <option key={agent.id} value={agent.id}>{agent.name}</option>
@@ -103,22 +111,28 @@ export function DashboardView() {
       <section className="grid gap-4 lg:grid-cols-5">
         <article className="card p-4 lg:col-span-3">
           <h2 className="text-xl">Rendimento por dia</h2>
-          <div className="mt-3 h-64 text-muted">
+          <div className="mt-3 h-56 w-full min-w-0 sm:h-64">
             {byDay.length === 0 ? (
               <p className="hint pt-10">Ainda não há relatórios enviados neste período.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byDay}>
-                  <CartesianGrid vertical={false} stroke="var(--color-line)" />
-                  <XAxis dataKey="label" tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} width={48} />
+                <BarChart data={byDay} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                  <CartesianGrid vertical={false} stroke="var(--color-line)" strokeDasharray="3 3" />
+                  <XAxis dataKey="label" tick={axisTick} axisLine={false} tickLine={false} dy={6} interval="preserveStartEnd" />
+                  <YAxis
+                    tick={axisTick}
+                    axisLine={false}
+                    tickLine={false}
+                    width={56}
+                    tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
+                  />
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "var(--color-ink)" }}
+                    labelStyle={{ color: "var(--color-ink)", fontWeight: 700 }}
                     itemStyle={{ color: "var(--color-ink)" }}
                   />
-                  <Bar dataKey="earnings" fill="var(--color-chart)" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="earnings" fill="var(--color-chart)" radius={[8, 8, 0, 0]} maxBarSize={48} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -138,22 +152,28 @@ export function DashboardView() {
       {role !== "agente" && (
         <article className="card p-4">
           <h2 className="text-xl">Rendimento por agente</h2>
-          <div className="mt-3 h-64 text-muted">
+          <div className="mt-3 h-56 w-full min-w-0 sm:h-72">
             {byAgent.length === 0 ? (
               <p className="hint pt-10">Sem rendimento individual neste filtro.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={byAgent} layout="vertical" margin={{ left: 16 }}>
-                  <CartesianGrid horizontal={false} stroke="var(--color-line)" />
-                  <XAxis type="number" tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" width={120} tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
+                <BarChart data={byAgent} layout="vertical" margin={{ left: 4, right: 12, top: 4, bottom: 4 }}>
+                  <CartesianGrid horizontal={false} stroke="var(--color-line)" strokeDasharray="3 3" />
+                  <XAxis
+                    type="number"
+                    tick={axisTick}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
+                  />
+                  <YAxis type="category" dataKey="name" width={120} tick={axisTick} axisLine={false} tickLine={false} />
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "var(--color-ink)" }}
+                    labelStyle={{ color: "var(--color-ink)", fontWeight: 700 }}
                     itemStyle={{ color: "var(--color-ink)" }}
                   />
-                  <Bar dataKey="earnings" fill="var(--color-baby-deep)" radius={[0, 8, 8, 0]} />
+                  <Bar dataKey="earnings" fill="var(--color-baby-deep)" radius={[0, 8, 8, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -162,7 +182,7 @@ export function DashboardView() {
       )}
 
       <article className="card p-4">
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl">Quadro de resumo</h2>
           <Link to="/relatorios" className="text-sm font-semibold text-baby-deep">Ver relatórios</Link>
         </div>
@@ -217,12 +237,12 @@ function PayerRow({ label, value, total }: { label: string; value: number; total
   const width = total > 0 ? Math.max(4, Math.round((value / total) * 100)) : 0;
   return (
     <li>
-      <div className="mb-1 flex items-center justify-between text-sm">
+      <div className="mb-1 flex items-center justify-between gap-2 text-sm">
         <span className="font-semibold">{label}</span>
-        <span className="num">{money(value)}</span>
+        <span className="num font-semibold">{money(value)}</span>
       </div>
-      <div className="h-2 rounded-full bg-canvas">
-        <div className="h-2 rounded-full bg-chart" style={{ width: `${value > 0 ? width : 0}%` }} />
+      <div className="h-2.5 rounded-full bg-canvas">
+        <div className="h-2.5 rounded-full bg-chart" style={{ width: `${value > 0 ? width : 0}%` }} />
       </div>
     </li>
   );
