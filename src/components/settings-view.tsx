@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { changeOwnPassword, deleteOwnAccount, updateCompany, updateOwnName } from "@/lib/agente/api";
+import { changeOwnPassword, updateCompany, updateOwnName } from "@/lib/agente/api";
 import { signOut } from "@/lib/auth/client";
 import { errorText, useMe, usePublicMeta } from "@/lib/agente/hooks";
 import { AndroidInstall } from "@/components/android-install";
@@ -12,14 +11,12 @@ import { LogOut } from "lucide-react";
 export function SettingsView() {
   const me = useMe();
   const meta = usePublicMeta();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const profile = me.data?.ok ? me.data : null;
   const [company, setCompany] = useState(profile?.companyName ?? "");
   const [name, setName] = useState(profile?.name ?? "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState("");
 
   if (!profile) return null;
 
@@ -48,15 +45,6 @@ export function SettingsView() {
       toast.success("Palavra-passe alterada.");
       await queryClient.invalidateQueries({ queryKey: ["meta"] });
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-    },
-    onError: (error) => toast.error(errorText(error)),
-  });
-  const remove = useMutation({
-    mutationFn: () => deleteOwnAccount({ data: confirmDelete }),
-    onSuccess: async () => {
-      toast.success("Conta eliminada.");
-      await signOut("/login");
-      await navigate({ to: "/login" });
     },
     onError: (error) => toast.error(errorText(error)),
   });
@@ -149,13 +137,10 @@ export function SettingsView() {
       </section>
 
       <section className="card grid gap-3 p-4">
-        <h2 className="text-xl">Eliminar a minha conta</h2>
-        <p className="hint">Os relatórios desta conta são apagados. Se for o único administrador, crie outro primeiro.</p>
-        <label>
-          <span className="label">Confirme com a palavra-passe</span>
-          <input className="field" type="password" value={confirmDelete} onChange={(event) => setConfirmDelete(event.target.value)} />
-        </label>
-        <button type="button" className="btn btn-ghost w-fit" disabled={remove.isPending} onClick={() => remove.mutate()}>Eliminar conta</button>
+        <h2 className="text-xl">Conta</h2>
+        <p className="hint">
+          Não é possível eliminar a própria conta. Se precisar de desactivar um acesso, peça ao administrador da equipa para o fazer em Equipa.
+        </p>
       </section>
     </div>
   );
