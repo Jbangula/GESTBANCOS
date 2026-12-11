@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
+import { Analytics } from "@vercel/analytics/react";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { THEME_BOOT, useTheme } from "@/components/theme";
@@ -55,6 +56,7 @@ function RootComponent() {
             <ThemedToaster />
           </QueryClientProvider>
         </AuthProvider>
+        <Analytics />
         <Scripts />
       </body>
     </html>
