@@ -12,7 +12,9 @@ export function MovementsView() {
   const movements = useQuery({
     queryKey: ["movements", "all"],
     queryFn: () => listMovements({ data: true }),
-    enabled: me.data?.ok && me.data.role === "admin",
+    enabled:
+      me.data?.ok === true &&
+      (me.data.role === "admin" || me.data.permissions.includes("manageMovements")),
   });
   const [name, setName] = useState("");
   const [groupName, setGroupName] = useState("Outros");
@@ -38,8 +40,13 @@ export function MovementsView() {
     onError: (error) => toast.error(errorText(error)),
   });
 
-  if (me.data?.ok && me.data.role !== "admin") {
-    return <article className="card p-6"><h1 className="text-3xl">Tabela reservada</h1><p className="hint mt-2">Só o administrador altera movimentos e valores.</p></article>;
+  if (me.data?.ok && me.data.role !== "admin" && !me.data.permissions.includes("manageMovements")) {
+    return (
+      <article className="card p-6">
+        <h1 className="text-3xl">Tabela reservada</h1>
+        <p className="hint mt-2">Só o administrador altera movimentos e valores.</p>
+      </article>
+    );
   }
 
   return (
@@ -47,31 +54,57 @@ export function MovementsView() {
       <header>
         <p className="text-sm font-semibold tracking-[0.14em] text-baby-deep">TARIFÁRIO</p>
         <h1 className="text-3xl sm:text-4xl">Movimentos</h1>
-        <p className="hint mt-1">Cada quantidade multiplica este valor. O histórico enviado mantém o preço da altura.</p>
+        <p className="hint mt-1">
+          Cada quantidade multiplica este valor. O histórico enviado mantém o preço da altura.
+        </p>
       </header>
       <section className="card grid gap-3 p-4 md:grid-cols-4">
         <label className="md:col-span-2">
           <span className="label">Novo movimento</span>
-          <input className="field" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nome da operação" />
+          <input
+            className="field"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Nome da operação"
+          />
         </label>
         <label>
           <span className="label">Grupo</span>
-          <input className="field" value={groupName} onChange={(event) => setGroupName(event.target.value)} />
+          <input
+            className="field"
+            value={groupName}
+            onChange={(event) => setGroupName(event.target.value)}
+          />
         </label>
         <label>
           <span className="label">Valor (Kz)</span>
-          <input className="field num" value={unit} onChange={(event) => setUnit(event.target.value)} />
+          <input
+            className="field num"
+            value={unit}
+            onChange={(event) => setUnit(event.target.value)}
+          />
         </label>
         <label>
           <span className="label">Pago por</span>
-          <select className="select" value={payer} onChange={(event) => setPayer(event.target.value as Payer)}>
+          <select
+            className="select"
+            value={payer}
+            onChange={(event) => setPayer(event.target.value as Payer)}
+          >
             <option value="BAI">BAI</option>
             <option value="AB">AB</option>
             <option value="MISTO">BAI / AB</option>
           </select>
         </label>
         <div className="md:col-span-3 md:self-end">
-          <button type="button" className="btn btn-primary" disabled={create.isPending} onClick={() => create.mutate()}>Adicionar movimento</button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={create.isPending}
+            onClick={() => create.mutate()}
+          >
+            Adicionar movimento
+          </button>
         </div>
       </section>
       {movements.isError && <p className="card p-4">{errorText(movements.error)}</p>}
@@ -102,7 +135,14 @@ function MovementRow({
   movement,
   onChanged,
 }: {
-  movement: { id: string; name: string; groupName: string; payer: Payer; unitValue: number; active: boolean };
+  movement: {
+    id: string;
+    name: string;
+    groupName: string;
+    payer: Payer;
+    unitValue: number;
+    active: boolean;
+  };
   onChanged: () => Promise<void>;
 }) {
   const [unit, setUnit] = useState(String(movement.unitValue).replace(".", ","));
@@ -143,15 +183,33 @@ function MovementRow({
         <input className="field" value={name} onChange={(event) => setName(event.target.value)} />
         <p className="hint mt-1">{movement.groupName}</p>
       </td>
-      <td><span className="badge">{payerLabel(movement.payer)}</span></td>
       <td>
-        <input className="field num w-28" value={unit} onChange={(event) => setUnit(event.target.value)} aria-label={`Valor de ${movement.name}`} />
+        <span className="badge">{payerLabel(movement.payer)}</span>
+      </td>
+      <td>
+        <input
+          className="field num w-28"
+          value={unit}
+          onChange={(event) => setUnit(event.target.value)}
+          aria-label={`Valor de ${movement.name}`}
+        />
       </td>
       <td>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Guardar</button>
-          <button type="button" className="btn btn-ghost" onClick={() => toggle.mutate()}>{movement.active ? "Arquivar" : "Activar"}</button>
-          <button type="button" className="btn btn-ghost" onClick={() => remove.mutate()}>Eliminar</button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Guardar
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => toggle.mutate()}>
+            {movement.active ? "Arquivar" : "Activar"}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => remove.mutate()}>
+            Eliminar
+          </button>
         </div>
         <p className="hint mt-1">Actual: {money(movement.unitValue)}</p>
       </td>

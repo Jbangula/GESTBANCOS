@@ -1,5 +1,13 @@
 export type Role = "admin" | "supervisor" | "agente";
 
+export type Permission =
+  | "editReports"
+  | "deleteReports"
+  | "editReconciliations"
+  | "deleteReconciliations"
+  | "manageMovements"
+  | "manageTeam";
+
 export type Payer = "BAI" | "AB" | "MISTO";
 
 export type PublicMeta = {
@@ -19,6 +27,11 @@ export type MeOk = {
   passwordInitial: boolean;
   claimOpen: boolean;
   companyName: string;
+  permissions: Permission[];
+  accessStart: string | null;
+  accessEnd: string | null;
+  accessDays: string;
+  isPrincipal: boolean;
 };
 
 export type MeDenied = {
@@ -111,6 +124,10 @@ export type TeamMember = {
   role: Role;
   passwordInitial: boolean;
   createdAt: string;
+  permissions: Permission[];
+  accessStart: string | null;
+  accessEnd: string | null;
+  accessDays: string;
 };
 
 export type PendingReset = {

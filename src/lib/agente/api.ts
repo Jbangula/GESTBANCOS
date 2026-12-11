@@ -8,7 +8,6 @@ import type {
   Me,
   Movement,
   Payer,
-  PendingReset,
   PublicMeta,
   Reconciliation,
   ReportDetail,
@@ -16,6 +15,7 @@ import type {
   ReportSummary,
   Role,
   TeamMember,
+  Permission,
 } from "./types";
 
 const MASTER_EMAIL = "administrador@agentebai.ao";
@@ -36,6 +36,11 @@ type Actor = {
   companyName: string;
   companyId: string;
   companySlug: string;
+  permissions: Permission[];
+  accessStart: string | null;
+  accessEnd: string | null;
+  accessDays: string;
+  isPrincipal: boolean;
 };
 
 function fail(message: string): never {
@@ -68,7 +73,10 @@ function isEmail(value: string): boolean {
 }
 
 function normalizeUsername(value: string): string {
-  return value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "");
 }
 
 function isUsername(value: string): boolean {
@@ -91,8 +99,7 @@ function isUnique(error: unknown): boolean {
 let sealKey: Buffer | null = null;
 function encryptionKey(): Buffer {
   if (!sealKey) {
-    const secret =
-      process.env.BETTER_AUTH_SECRET?.trim() || "agente-bai-preview-at-rest";
+    const secret = process.env.BETTER_AUTH_SECRET?.trim() || "agente-bai-preview-at-rest";
     sealKey = scryptSync(secret, "agente-bai-seal-v1", 32);
   }
   return sealKey;
@@ -112,11 +119,7 @@ function openSeal(payload: string): string {
   if (!payload.startsWith("v1:")) return payload;
   try {
     const [, ivB64, tagB64, dataB64] = payload.split(":");
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      encryptionKey(),
-      Buffer.from(ivB64, "base64"),
-    );
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivB64, "base64"));
     decipher.setAuthTag(Buffer.from(tagB64, "base64"));
     const plain = Buffer.concat([
       decipher.update(Buffer.from(dataB64, "base64")),
@@ -184,10 +187,7 @@ async function isPristine(sql: Sql): Promise<boolean> {
   `;
   return (
     rows.length > 0 &&
-    rows.every(
-      (row) =>
-        row.email.toLowerCase() === MASTER_EMAIL && asBool(row.password_is_initial),
-    )
+    rows.every((row) => row.email.toLowerCase() === MASTER_EMAIL && asBool(row.password_is_initial))
   );
 }
 
@@ -198,7 +198,11 @@ async function companyName(sql: Sql, companyId = "company-legacy"): Promise<stri
   return rows[0]?.company_name ?? "Agente Bancário BAI";
 }
 
-async function readActor(userId: string, claim: boolean, sessionEmail?: string | null): Promise<Actor | null> {
+async function readActor(
+  userId: string,
+  claim: boolean,
+  sessionEmail?: string | null,
+): Promise<Actor | null> {
   await ensureMaster();
   const sql = await getSql();
   if (await isPristine(sql)) {
@@ -211,12 +215,23 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
     username: string | null;
     role: Role | null;
     password_is_initial: boolean | null;
+    access_start: string | null;
+    access_end: string | null;
+    access_days: string | null;
+    can_edit_reports: boolean | null;
+    can_delete_reports: boolean | null;
+    can_edit_reconciliations: boolean | null;
+    can_delete_reconciliations: boolean | null;
+    can_manage_movements: boolean | null;
+    can_manage_team: boolean | null;
     company_id: string | null;
     company_slug: string | null;
     company_name: string | null;
     company_active: boolean | null;
   }>`
-    select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+    select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
+           p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
+           p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
            c.slug as company_slug, c.name as company_name, c.active as company_active
     from "user" u
     left join profiles p on p.user_id = u.id
@@ -245,12 +260,23 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
         username: string | null;
         role: Role | null;
         password_is_initial: boolean | null;
+        access_start: string | null;
+        access_end: string | null;
+        access_days: string | null;
+        can_edit_reports: boolean | null;
+        can_delete_reports: boolean | null;
+        can_edit_reconciliations: boolean | null;
+        can_delete_reconciliations: boolean | null;
+        can_manage_movements: boolean | null;
+        can_manage_team: boolean | null;
         company_id: string | null;
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
       }>`
-        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
+           p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
+           p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -280,12 +306,23 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
         username: string | null;
         role: Role | null;
         password_is_initial: boolean | null;
+        access_start: string | null;
+        access_end: string | null;
+        access_days: string | null;
+        can_edit_reports: boolean | null;
+        can_delete_reports: boolean | null;
+        can_edit_reconciliations: boolean | null;
+        can_delete_reconciliations: boolean | null;
+        can_manage_movements: boolean | null;
+        can_manage_team: boolean | null;
         company_id: string | null;
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
       }>`
-        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial, p.company_id,
+        select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
+           p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
+           p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -297,7 +334,8 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
   }
   const row = rows[0];
   if (!row?.role || !ROLE_SET.has(row.role)) return null;
-  if (!row.company_id || !row.company_slug || !row.company_name || row.company_active !== true) return null;
+  if (!row.company_id || !row.company_slug || !row.company_name || row.company_active !== true)
+    return null;
   return {
     id: row.id,
     name: row.name,
@@ -308,14 +346,38 @@ async function readActor(userId: string, claim: boolean, sessionEmail?: string |
     companyName: await companyName(sql, row.company_id),
     companyId: row.company_id,
     companySlug: row.company_slug,
+    permissions:
+      row.role === "admin"
+        ? [
+            "editReports",
+            "deleteReports",
+            "editReconciliations",
+            "deleteReconciliations",
+            "manageMovements",
+            "manageTeam",
+          ]
+        : ([
+            ...(row.role === "supervisor"
+              ? ["editReports", "deleteReports", "editReconciliations", "deleteReconciliations"]
+              : []),
+            ...(asBool(row.can_edit_reports) ? ["editReports"] : []),
+            ...(asBool(row.can_delete_reports) ? ["deleteReports"] : []),
+            ...(asBool(row.can_edit_reconciliations) ? ["editReconciliations"] : []),
+            ...(asBool(row.can_delete_reconciliations) ? ["deleteReconciliations"] : []),
+            ...(asBool(row.can_manage_movements) ? ["manageMovements"] : []),
+            ...(asBool(row.can_manage_team) ? ["manageTeam"] : []),
+          ] as Permission[]),
+    accessStart: row.access_start,
+    accessEnd: row.access_end,
+    accessDays: row.access_days || "1,2,3,4,5,6,7",
+    isPrincipal: row.email.toLowerCase() === MASTER_EMAIL,
   };
 }
 
 async function requireActor(userId: string): Promise<Actor> {
   const actor = await readActor(userId, true);
-  if (!actor) {
-    fail("A sua conta ainda não tem permissão. Peça ao administrador para a criar.");
-  }
+  if (!actor) fail("A sua conta ainda não tem permissão. Peça ao administrador para a criar.");
+  assertAccessWindow(actor);
   return actor;
 }
 
@@ -323,8 +385,57 @@ function assertRole(actor: Actor, roles: Role[]) {
   if (!roles.includes(actor.role)) fail("Não tem permissão para esta operação.");
 }
 
-function canEdit(actor: Actor, report: { user_id: string; status: string; submitted_at: string | null }): boolean {
-  if (actor.role === "admin" || actor.role === "supervisor") return true;
+export function hasPermission(actor: Actor, permission: Permission): boolean {
+  return actor.isPrincipal || actor.role === "admin" || actor.permissions.includes(permission);
+}
+
+function assertPermission(actor: Actor, permission: Permission) {
+  if (!hasPermission(actor, permission)) fail("Não tem permissão para esta operação.");
+}
+
+function assertAccessWindow(actor: Actor) {
+  if (actor.isPrincipal || actor.accessStart == null || actor.accessEnd == null) return;
+  const parse = (value: string) => {
+    const match = /^(\d{2}):(\d{2})$/.exec(value);
+    if (!match) return null;
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    return hour <= 23 && minute <= 59 ? hour * 60 + minute : null;
+  };
+  const start = parse(actor.accessStart);
+  const end = parse(actor.accessEnd);
+  const days = actor.accessDays
+    .split(",")
+    .map((day) => Number(day.trim()))
+    .filter((day) => day >= 1 && day <= 7);
+  if (start == null || end == null || !days.length)
+    fail("A sua conta não está dentro da janela de acesso.");
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Luanda",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const weekday = (
+    { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 } as Record<string, number>
+  )[parts.find((part) => part.type === "weekday")?.value ?? ""];
+  const now =
+    Number(parts.find((part) => part.type === "hour")?.value) * 60 +
+    Number(parts.find((part) => part.type === "minute")?.value);
+  const allowed =
+    start <= end
+      ? days.includes(weekday) && now >= start && now <= end
+      : (days.includes(weekday) && now >= start) ||
+        (days.includes(weekday === 1 ? 7 : weekday - 1) && now <= end);
+  if (!allowed) fail("A sua conta não está dentro da janela de acesso.");
+}
+
+function canEdit(
+  actor: Actor,
+  report: { user_id: string; status: string; submitted_at: string | null },
+): boolean {
+  if (hasPermission(actor, "editReports")) return true;
   if (report.user_id !== actor.id) return false;
   if (report.status !== "enviado" || !report.submitted_at) return true;
   return Date.now() - new Date(report.submitted_at).getTime() <= EDIT_WINDOW_MS;
@@ -358,43 +469,27 @@ async function setPassword(sql: Sql, userId: string, password: string) {
   }
 }
 
-export const publicMeta = createServerFn({ method: "GET" }).handler(async (): Promise<PublicMeta> => {
-  await ensureMaster();
-  const sql = await getSql();
-  const name = await companyName(sql);
-  const rows = await sql<{ password_is_initial: boolean }>`
+export const publicMeta = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PublicMeta> => {
+    await ensureMaster();
+    const sql = await getSql();
+    const name = await companyName(sql);
+    const rows = await sql<{ password_is_initial: boolean }>`
     select p.password_is_initial
     from profiles p
     join "user" u on u.id = p.user_id
     where lower(u.email) = ${MASTER_EMAIL}
     limit 1
   `;
-  const hint = rows.length > 0 && asBool(rows[0].password_is_initial);
-  return {
-    companyName: name,
-    masterHint: hint,
-    masterEmail: hint ? MASTER_EMAIL : null,
-    masterPassword: hint ? MASTER_PASSWORD : null,
-  };
-});
-
-export const requestPasswordReset = createServerFn({ method: "POST" })
-  .validator((email: string) => email.trim().toLowerCase())
-  .handler(async ({ data: email }) => {
-    await ensureMaster();
-    if (!isEmail(email)) fail("Indique um email válido.");
-    const sql = await getSql();
-    const users = await sql<{ id: string }>`
-      select id from "user" where lower(email) = ${email} limit 1
-    `;
-    if (users.length) {
-      await sql`
-        insert into password_resets (id, company_id, email, status)
-        values (${randomBytes(16).toString("hex")}, 'company-legacy', ${email}, 'pendente')
-      `;
-    }
-    return { ok: true as const };
-  });
+    const hint = rows.length > 0 && asBool(rows[0].password_is_initial);
+    return {
+      companyName: name,
+      masterHint: hint,
+      masterEmail: hint ? MASTER_EMAIL : null,
+      masterPassword: hint ? MASTER_PASSWORD : null,
+    };
+  },
+);
 
 export const resolveLoginIdentifier = createServerFn({ method: "POST" })
   .validator((input: string | { identifier: string; companySlug?: string }) => {
@@ -417,11 +512,19 @@ export const resolveLoginIdentifier = createServerFn({ method: "POST" })
         where lower(u.email) = ${data.identifier}
         limit 1
       `;
-      return { email: users[0]?.email ?? data.identifier, companySlug: users[0]?.company_slug ?? companySlug };
+      return {
+        email: users[0]?.email ?? data.identifier,
+        companySlug: users[0]?.company_slug ?? companySlug,
+      };
     }
     const username = normalizeUsername(data.identifier);
     if (!isUsername(username)) fail("Indique um email ou nome de utilizador válido.");
-    const users = await sql<{ id: string; email: string; username: string | null; company_slug: string | null }>`
+    const users = await sql<{
+      id: string;
+      email: string;
+      username: string | null;
+      company_slug: string | null;
+    }>`
       select u.id, u.email, p.username, c.slug as company_slug
       from "user" u
       left join profiles p on p.user_id = u.id
@@ -469,6 +572,11 @@ export const loadMe = createServerFn({ method: "GET" })
       passwordInitial: actor.passwordInitial,
       claimOpen: await isPristine(sql),
       companyName: actor.companyName,
+      permissions: actor.permissions,
+      accessStart: actor.accessStart,
+      accessEnd: actor.accessEnd,
+      accessDays: actor.accessDays,
+      isPrincipal: actor.isPrincipal,
     };
   });
 
@@ -477,7 +585,8 @@ export const listMovements = createServerFn({ method: "GET" })
   .validator((includeInactive?: boolean) => includeInactive === true)
   .handler(async ({ context, data: includeInactive }): Promise<Movement[]> => {
     const actor = await requireActor(context.userId);
-    if (includeInactive) assertRole(actor, ["admin"]);
+    if (includeInactive && !hasPermission(actor, "manageMovements"))
+      fail("Não tem permissão para esta operação.");
     const sql = await getSql();
     const rows = await sql<{
       id: string;
@@ -533,7 +642,7 @@ export const saveMovement = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageMovements");
     const sql = await getSql();
     if (data.id) {
       const updated = await sql`
@@ -565,7 +674,7 @@ export const setMovementActive = createServerFn({ method: "POST" })
   .validator((input: { id: string; active: boolean }) => input)
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageMovements");
     const sql = await getSql();
     await sql`update movements set active = ${data.active} where id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
@@ -576,7 +685,7 @@ export const deleteMovement = createServerFn({ method: "POST" })
   .validator((id: string) => id)
   .handler(async ({ context, data: id }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageMovements");
     const sql = await getSql();
     const used = await sql<{ n: number }>`
       select count(*)::int as n from report_lines where movement_id = ${id} and company_id = ${actor.companyId}
@@ -735,7 +844,10 @@ export const getReport = createServerFn({ method: "POST" })
       });
     const editable = canEdit(actor, report);
     const editUntil =
-        report.status === "enviado" && report.submitted_at && report.user_id === actor.id && actor.role === "agente"
+      report.status === "enviado" &&
+      report.submitted_at &&
+      report.user_id === actor.id &&
+      actor.role === "agente"
         ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
         : report.status === "enviado" && (actor.role === "admin" || actor.role === "supervisor")
           ? null
@@ -907,8 +1019,10 @@ export const saveReport = createServerFn({ method: "POST" })
         movementId: line.movementId,
         quantity: line.quantity,
         unit: freeze && prev ? num(prev.unit_value_snapshot) : num(item?.unit_value),
-        payer: freeze && prev ? prev.payer_snapshot : (item?.payer ?? prev?.payer_snapshot ?? "MISTO"),
-        name: freeze && prev ? prev.name_snapshot : (item?.name ?? prev?.name_snapshot ?? "Movimento"),
+        payer:
+          freeze && prev ? prev.payer_snapshot : (item?.payer ?? prev?.payer_snapshot ?? "MISTO"),
+        name:
+          freeze && prev ? prev.name_snapshot : (item?.name ?? prev?.name_snapshot ?? "Movimento"),
       });
     }
     const status = data.submit || existing?.status === "enviado" ? "enviado" : "rascunho";
@@ -969,9 +1083,10 @@ export const deleteReport = createServerFn({ method: "POST" })
     `;
     const report = found[0];
     if (!report) fail("Relatório não encontrado.");
-    if (actor.role !== "admin" && actor.role !== "supervisor") {
-      if (report.user_id !== actor.id) fail("Não pode eliminar este relatório.");
-      if (report.status === "enviado") fail("Depois de enviado, só o administrador ou supervisor pode eliminar.");
+    if (report.status === "enviado") {
+      assertPermission(actor, "deleteReports");
+    } else if (report.user_id !== actor.id) {
+      assertPermission(actor, "deleteReports");
     }
     await sql`delete from reports where id = ${id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
@@ -1025,7 +1140,7 @@ export const saveReconciliation = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin", "supervisor"]);
+    assertPermission(actor, "editReconciliations");
     const sql = await getSql();
     const target = await sql<{ id: string }>`
       select user_id as id from profiles where user_id = ${data.userId} and company_id = ${actor.companyId} limit 1
@@ -1132,7 +1247,7 @@ export const deleteReconciliation = createServerFn({ method: "POST" })
   .validator((id: string) => id.trim())
   .handler(async ({ context, data: id }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin", "supervisor"]);
+    assertPermission(actor, "deleteReconciliations");
     const sql = await getSql();
     const deleted = await sql`
       delete from reconciliations where id = ${id} and company_id = ${actor.companyId} returning id
@@ -1141,7 +1256,50 @@ export const deleteReconciliation = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-type NewUser = { name: string; username: string; email: string; password: string; role: Role };
+type NewUser = {
+  name: string;
+  username: string;
+  email: string;
+  password: string;
+  role: Role;
+  permissions?: Permission[];
+  accessStart?: string | null;
+  accessEnd?: string | null;
+  accessDays?: string;
+};
+
+const PERMISSIONS: Permission[] = [
+  "editReports",
+  "deleteReports",
+  "editReconciliations",
+  "deleteReconciliations",
+  "manageMovements",
+  "manageTeam",
+];
+function validateAccessWindow(start?: string | null, end?: string | null, days?: string) {
+  const validTime = (value: string | null | undefined) =>
+    value == null || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+  if (!validTime(start) || !validTime(end)) fail("A hora deve estar no formato HH:MM.");
+  if ((start == null) !== (end == null))
+    fail("Indique a hora de início e a hora de fim, ou deixe ambas vazias.");
+  const normalized = (days?.trim() || "1,2,3,4,5,6,7").split(",").map((day) => day.trim());
+  if (!normalized.length || normalized.some((day) => !/^[1-7]$/.test(day)))
+    fail("Os dias devem ser números de 1 a 7 separados por vírgulas.");
+  return { start: start ?? null, end: end ?? null, days: normalized.join(",") };
+}
+function permissionFlags(permissions: Permission[] | undefined) {
+  const values = new Set(
+    (permissions ?? []).filter((permission) => PERMISSIONS.includes(permission)),
+  );
+  return {
+    can_edit_reports: values.has("editReports"),
+    can_delete_reports: values.has("deleteReports"),
+    can_edit_reconciliations: values.has("editReconciliations"),
+    can_delete_reconciliations: values.has("deleteReconciliations"),
+    can_manage_movements: values.has("manageMovements"),
+    can_manage_team: values.has("manageTeam"),
+  };
+}
 
 export const createMember = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -1159,11 +1317,22 @@ export const createMember = createServerFn({ method: "POST" })
     if (input.role !== "agente" && input.role !== "supervisor" && input.role !== "admin") {
       fail("Perfil inválido.");
     }
-    return { name, username, email, password, role: input.role };
+    const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
+    return {
+      name,
+      username,
+      email,
+      password,
+      role: input.role,
+      permissions: input.permissions ?? [],
+      ...access,
+    };
   })
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageTeam");
+    if (data.role === "agente" && !actor.isPrincipal)
+      fail("Só o administrador principal pode criar agentes.");
     const sql = await getSql();
     const id = randomBytes(16).toString("hex");
     const now = new Date();
@@ -1181,8 +1350,8 @@ export const createMember = createServerFn({ method: "POST" })
         )
       `;
       await sql`
-        insert into profiles (user_id, company_id, role, username, password_is_initial)
-        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false)
+        insert into profiles (user_id, company_id, role, username, password_is_initial, access_start, access_end, access_days, can_edit_reports, can_delete_reports, can_edit_reconciliations, can_delete_reconciliations, can_manage_movements, can_manage_team)
+        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false, ${data.start}, ${data.end}, ${data.days}, ${permissionFlags(data.permissions).can_edit_reports}, ${permissionFlags(data.permissions).can_delete_reports}, ${permissionFlags(data.permissions).can_edit_reconciliations}, ${permissionFlags(data.permissions).can_delete_reconciliations}, ${permissionFlags(data.permissions).can_manage_movements}, ${permissionFlags(data.permissions).can_manage_team})
       `;
     } catch (error) {
       if (isUnique(error)) fail("Já existe um utilizador com este email ou nome de utilizador.");
@@ -1194,9 +1363,9 @@ export const createMember = createServerFn({ method: "POST" })
 
 export const listTeam = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ members: TeamMember[]; resets: PendingReset[] }> => {
+  .handler(async ({ context }): Promise<{ members: TeamMember[] }> => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageTeam");
     const sql = await getSql();
     const members = await sql<{
       id: string;
@@ -1206,19 +1375,21 @@ export const listTeam = createServerFn({ method: "GET" })
       role: Role;
       password_is_initial: boolean;
       created_at: string;
+      access_start: string | null;
+      access_end: string | null;
+      access_days: string | null;
+      can_edit_reports: boolean | null;
+      can_delete_reports: boolean | null;
+      can_edit_reconciliations: boolean | null;
+      can_delete_reconciliations: boolean | null;
+      can_manage_movements: boolean | null;
+      can_manage_team: boolean | null;
     }>`
-      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at
+      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at, p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports, p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team
       from profiles p
       join "user" u on u.id = p.user_id
       where p.company_id = ${actor.companyId}
       order by u.name
-    `;
-    const resets = await sql<PendingReset>`
-      select id, email, created_at as "createdAt"
-      from password_resets
-      where company_id = ${actor.companyId} and status = 'pendente'
-      order by created_at desc
-      limit 50
     `;
     return {
       members: members.map((member) => ({
@@ -1229,26 +1400,57 @@ export const listTeam = createServerFn({ method: "GET" })
         role: member.role,
         passwordInitial: asBool(member.password_is_initial),
         createdAt: member.created_at,
+        permissions: [
+          ...(asBool(member.can_edit_reports) ? ["editReports"] : []),
+          ...(asBool(member.can_delete_reports) ? ["deleteReports"] : []),
+          ...(asBool(member.can_edit_reconciliations) ? ["editReconciliations"] : []),
+          ...(asBool(member.can_delete_reconciliations) ? ["deleteReconciliations"] : []),
+          ...(asBool(member.can_manage_movements) ? ["manageMovements"] : []),
+          ...(asBool(member.can_manage_team) ? ["manageTeam"] : []),
+        ] as Permission[],
+        accessStart: member.access_start,
+        accessEnd: member.access_end,
+        accessDays: member.access_days || "1,2,3,4,5,6,7",
       })),
-      resets,
     };
   });
 
 export const updateMember = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { id: string; name: string; username: string; email: string; role: Role }) => {
-    const name = input.name?.trim() ?? "";
-    const username = normalizeUsername(input.username ?? "");
-    const email = input.email?.trim().toLowerCase() ?? "";
-    if (name.length < 2) fail("Nome inválido.");
-    if (!isEmail(email)) fail("Email inválido.");
-    if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
-    if (!ROLE_SET.has(input.role)) fail("Perfil inválido.");
-    return { id: input.id, name, username, email, role: input.role };
-  })
+  .validator(
+    (input: {
+      id: string;
+      name: string;
+      username: string;
+      email: string;
+      role: Role;
+      permissions?: Permission[];
+      accessStart?: string | null;
+      accessEnd?: string | null;
+      accessDays?: string;
+    }) => {
+      const name = input.name?.trim() ?? "";
+      const username = normalizeUsername(input.username ?? "");
+      const email = input.email?.trim().toLowerCase() ?? "";
+      if (name.length < 2) fail("Nome inválido.");
+      if (!isEmail(email)) fail("Email inválido.");
+      if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
+      if (!ROLE_SET.has(input.role)) fail("Perfil inválido.");
+      const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
+      return {
+        id: input.id,
+        name,
+        username,
+        email,
+        role: input.role,
+        permissions: input.permissions ?? [],
+        ...access,
+      };
+    },
+  )
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageTeam");
     const sql = await getSql();
     if (data.role !== "admin") {
       const admins = await sql<{ n: number }>`
@@ -1270,7 +1472,7 @@ export const updateMember = createServerFn({ method: "POST" })
       if (isUnique(error)) fail("Já existe um utilizador com este email.");
       throw error;
     }
-    await sql`update profiles set role = ${data.role}, username = ${data.username} where user_id = ${data.id} and company_id = ${actor.companyId}`;
+    await sql`update profiles set role = ${data.role}, username = ${data.username}, access_start = ${data.start}, access_end = ${data.end}, access_days = ${data.days}, can_edit_reports = ${permissionFlags(data.permissions).can_edit_reports}, can_delete_reports = ${permissionFlags(data.permissions).can_delete_reports}, can_edit_reconciliations = ${permissionFlags(data.permissions).can_edit_reconciliations}, can_delete_reconciliations = ${permissionFlags(data.permissions).can_delete_reconciliations}, can_manage_movements = ${permissionFlags(data.permissions).can_manage_movements}, can_manage_team = ${permissionFlags(data.permissions).can_manage_team} where user_id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -1284,7 +1486,7 @@ export const resetMemberPassword = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageTeam");
     const sql = await getSql();
     const target = await sql<{ id: string }>`
       select user_id as id from profiles where user_id = ${data.id} and company_id = ${actor.companyId} limit 1
@@ -1313,7 +1515,7 @@ export const deleteMember = createServerFn({ method: "POST" })
   .validator((id: string) => id)
   .handler(async ({ context, data: id }) => {
     const actor = await requireActor(context.userId);
-    assertRole(actor, ["admin"]);
+    assertPermission(actor, "manageTeam");
     if (id === actor.id) fail("Elimine a sua conta em Definições, com confirmação.");
     const sql = await getSql();
     const role = await sql<{ role: Role; email: string }>`
