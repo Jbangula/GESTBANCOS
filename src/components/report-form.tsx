@@ -254,70 +254,64 @@ export function ReportForm({
       {groups.map(([group, groupLines]) => (
         <section key={group} className="card p-4">
           <h2 className="text-lg">{group}</h2>
-          {/* Mosaic / grid of movement cards */}
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-3 grid gap-3">
             {groupLines.map((line) => {
               const quantity = qty[line.movementId] ?? 0;
-              const lineTotal = quantity * line.unitValue;
               return (
-                <article
+                <div
                   key={line.movementId}
-                  className={`flex flex-col gap-3 rounded-2xl border border-line bg-canvas/60 p-3 transition-shadow ${
-                    quantity > 0 ? "ring-2 ring-baby-deep/40 shadow-sm" : ""
-                  }`}
+                  className="grid items-center gap-3 border-b border-line py-3 last:border-0 sm:grid-cols-[1fr_auto_auto]"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold leading-snug">{line.name}</p>
-                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-                      <span className="badge">{payerLabel(line.payer)}</span>
-                      <span className="num text-muted">{money(line.unitValue)} / un.</span>
+                  <div>
+                    <p className="font-semibold">{line.name}</p>
+                    <p className="hint">
+                      <span className="badge">{payerLabel(line.payer)}</span>{" "}
+                      <span className="num">{money(line.unitValue)} por movimento</span>
                     </p>
                   </div>
-                  <div className="mt-auto flex items-center justify-between gap-2">
-                    <div className="stepper">
-                      <button
-                        type="button"
-                        disabled={!editable || quantity <= 0}
-                        onClick={() =>
-                          setQty((prev) => ({
-                            ...prev,
-                            [line.movementId]: Math.max(0, quantity - 1),
-                          }))
-                        }
-                        aria-label={`Menos ${line.name}`}
-                      >
-                        −
-                      </button>
-                      <input
-                        className="num"
-                        inputMode="numeric"
-                        aria-label={`Quantidade de ${line.name}`}
-                        value={quantity}
-                        disabled={!editable}
-                        onChange={(event) => {
-                          const next = Math.max(
-                            0,
-                            Math.floor(Number(event.target.value.replace(/\D/g, "")) || 0),
-                          );
-                          setQty((prev) => ({ ...prev, [line.movementId]: next }));
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={!editable}
-                        onClick={() =>
-                          setQty((prev) => ({ ...prev, [line.movementId]: quantity + 1 }))
-                        }
-                        aria-label={`Mais ${line.name}`}
-                      >
-                        +
-                      </button>
-                    </div>
-                    <p className="num min-w-20 text-right text-base font-semibold">
-                      {money(lineTotal)}
-                    </p>
+                  <div className="stepper">
+                    <button
+                      type="button"
+                      disabled={!editable || quantity <= 0}
+                      onClick={() =>
+                        setQty((prev) => ({
+                          ...prev,
+                          [line.movementId]: Math.max(0, quantity - 1),
+                        }))
+                      }
+                      aria-label={`Menos ${line.name}`}
+                    >
+                      −
+                    </button>
+                    <input
+                      className="num"
+                      inputMode="numeric"
+                      aria-label={`Quantidade de ${line.name}`}
+                      value={quantity}
+                      disabled={!editable}
+                      onChange={(event) => {
+                        const next = Math.max(
+                          0,
+                          Math.floor(Number(event.target.value.replace(/\D/g, "")) || 0),
+                        );
+                        setQty((prev) => ({ ...prev, [line.movementId]: next }));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!editable}
+                      onClick={() =>
+                        setQty((prev) => ({ ...prev, [line.movementId]: quantity + 1 }))
+                      }
+                      aria-label={`Mais ${line.name}`}
+                    >
+                      +
+                    </button>
                   </div>
-                </article>
+                  <p className="num min-w-28 text-right font-semibold">
+                    {money(quantity * line.unitValue)}
+                  </p>
+                </div>
               );
             })}
           </div>

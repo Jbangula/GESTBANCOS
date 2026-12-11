@@ -121,54 +121,29 @@ export function AppFrame() {
         profile.permissions.includes(item.permission)),
   );
   const gate = hasGateSessionMarker();
-
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen lg:flex">
       <IdleSession email={profile.email} enabled={!gate} />
-
-      {/* Top horizontal navigation */}
-      <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+      <aside className="ledger relative hidden w-64 shrink-0 lg:flex lg:min-h-screen lg:flex-col lg:justify-between lg:p-5">
+        <SidebarBody
+          profile={profile}
+          items={items}
+          pathname={pathname}
+          gate={gate}
+          onNavigate={() => undefined}
+        />
+      </aside>
+      <div className="min-w-0 flex-1">
+        <header className="no-print sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur lg:hidden">
+          <div className="flex items-center gap-2">
             <Logo />
-            <div className="min-w-0 hidden sm:block">
+            <div className="min-w-0">
               <p className="truncate text-sm font-semibold">{profile.companyName}</p>
               <p className="text-xs text-muted">{roleLabel(profile.role)}</p>
             </div>
           </div>
-
-          {/* Desktop horizontal nav */}
-          <nav className="ml-2 hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex">
-            {items.map((item) => {
-              const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition-colors ${
-                    active
-                      ? "bg-primary text-primary-ink"
-                      : "text-ink hover:bg-ghost-hover"
-                  }`}
-                >
-                  <Icon size={16} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <ThemeQuickToggle />
-            <button
-              type="button"
-              className="btn btn-ghost hidden px-3 sm:inline-flex"
-              title="Partilhar acesso"
-              onClick={() => shareLink(profile.companyName)}
-            >
-              <Share2 size={16} />
-            </button>
             {!gate && (
               <button
                 type="button"
@@ -183,20 +158,74 @@ export function AppFrame() {
                 <LogOut size={18} />
               </button>
             )}
-            {/* Mobile menu button */}
             <button
               type="button"
-              className="btn btn-ghost px-3 md:hidden"
+              className="btn btn-ghost px-3"
               onClick={() => setOpen(true)}
               aria-label="Abrir menu"
             >
               <Menu size={18} />
             </button>
           </div>
-        </div>
+        </header>
+        {open && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button
+              type="button"
+              className="absolute inset-0 bg-navy/40"
+              aria-label="Fechar menu"
+              onClick={() => setOpen(false)}
+            />
+            <div className="ledger absolute inset-y-0 left-0 flex w-80 max-w-full flex-col p-5">
+              <button
+                type="button"
+                className="btn btn-ghost mb-4 self-end border-on-navy/30 text-on-navy"
+                onClick={() => setOpen(false)}
+              >
+                <X size={18} /> Fechar
+              </button>
+              <SidebarBody
+                profile={profile}
+                items={items}
+                pathname={pathname}
+                gate={gate}
+                onNavigate={() => setOpen(false)}
+              />
+            </div>
+          </div>
+        )}
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}
 
-        {/* Mobile horizontal scroll nav under header */}
-        <nav className="flex gap-1 overflow-x-auto border-t border-line px-3 py-2 md:hidden">
+function SidebarBody({
+  profile,
+  items,
+  pathname,
+  gate,
+  onNavigate,
+}: {
+  profile: MeOk;
+  items: typeof NAV;
+  pathname: string;
+  gate: boolean;
+  onNavigate: () => void;
+}) {
+  return (
+    <>
+      <div>
+        <div className="flex items-center gap-3">
+          <Logo />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold tracking-[0.16em] text-baby">AGENTE</p>
+            <p className="truncate text-base font-semibold text-on-navy">{profile.companyName}</p>
+          </div>
+        </div>
+        <nav className="mt-8 grid gap-1">
           {items.map((item) => {
             const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
             const Icon = item.icon;
@@ -204,106 +233,50 @@ export function AppFrame() {
               <Link
                 key={item.to}
                 to={item.to}
-                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${
-                  active
-                    ? "bg-primary text-primary-ink"
-                    : "bg-chip text-chip-ink"
-                }`}
+                onClick={onNavigate}
+                className={`flex min-h-11 items-center gap-3 rounded-2xl px-3 text-sm font-semibold ${active ? "bg-baby text-navy" : "text-on-navy hover:bg-on-navy/10"}`}
               >
-                <Icon size={14} />
+                <Icon size={18} />
                 {item.label}
               </Link>
             );
           })}
         </nav>
-      </header>
-
-      {/* Mobile full drawer (extra actions) */}
-      {open && (
-        <div className="fixed inset-0 z-40 md:hidden">
+      </div>
+      <div className="mt-8 grid gap-3">
+        <ThemeQuickToggle tone="ledger" />
+        <Link
+          to="/android"
+          onClick={onNavigate}
+          className="text-center text-sm font-semibold text-baby"
+        >
+          Aplicação Android
+        </Link>
+        <button
+          type="button"
+          className="btn btn-baby w-full"
+          onClick={() => shareLink(profile.companyName)}
+        >
+          <Share2 size={16} /> Partilhar acesso
+        </button>
+        <div className="rounded-2xl bg-on-navy/10 p-3">
+          <p className="truncate text-sm font-semibold text-on-navy">{profile.name}</p>
+          <p className="truncate text-xs text-baby">{profile.email}</p>
+          <p className="mt-1 text-xs text-on-navy/80">{roleLabel(profile.role)}</p>
+        </div>
+        {!gate && (
           <button
             type="button"
-            className="absolute inset-0 bg-navy/40"
-            aria-label="Fechar menu"
-            onClick={() => setOpen(false)}
-          />
-          <div className="ledger absolute inset-y-0 right-0 flex w-80 max-w-full flex-col p-5">
-            <button
-              type="button"
-              className="btn btn-ghost mb-4 self-end border-on-navy/30 text-on-navy"
-              onClick={() => setOpen(false)}
-            >
-              <X size={18} /> Fechar
-            </button>
-            <div className="flex items-center gap-3">
-              <Logo />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-[0.16em] text-baby">AGENTE</p>
-                <p className="truncate text-base font-semibold text-on-navy">{profile.companyName}</p>
-              </div>
-            </div>
-            <nav className="mt-6 grid gap-1">
-              {items.map((item) => {
-                const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setOpen(false)}
-                    className={`flex min-h-11 items-center gap-3 rounded-2xl px-3 text-sm font-semibold ${
-                      active ? "bg-baby text-navy" : "text-on-navy hover:bg-on-navy/10"
-                    }`}
-                  >
-                    <Icon size={18} />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-            <div className="mt-auto grid gap-3 pt-6">
-              <Link
-                to="/android"
-                onClick={() => setOpen(false)}
-                className="text-center text-sm font-semibold text-baby"
-              >
-                Aplicação Android
-              </Link>
-              <button
-                type="button"
-                className="btn btn-baby w-full"
-                onClick={() => {
-                  void shareLink(profile.companyName);
-                  setOpen(false);
-                }}
-              >
-                <Share2 size={16} /> Partilhar acesso
-              </button>
-              <div className="rounded-2xl bg-on-navy/10 p-3">
-                <p className="truncate text-sm font-semibold text-on-navy">{profile.name}</p>
-                <p className="truncate text-xs text-baby">{profile.email}</p>
-                <p className="mt-1 text-xs text-on-navy/80">{roleLabel(profile.role)}</p>
-              </div>
-              {!gate && (
-                <button
-                  type="button"
-                  className="btn btn-ghost w-full border-on-navy/30 text-on-navy"
-                  onClick={() => {
-                    void signOut("/login").catch(() => toast.error("Não foi possível sair."));
-                  }}
-                >
-                  <LogOut size={16} /> Terminar sessão
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
-        <Outlet />
-      </main>
-    </div>
+            className="btn btn-ghost w-full border-on-navy/30 text-on-navy"
+            onClick={() => {
+              void signOut("/login").catch(() => toast.error("Não foi possível sair."));
+            }}
+          >
+            <LogOut size={16} /> Terminar sessão
+          </button>
+        )}
+      </div>
+    </>
   );
 }
 
