@@ -18,6 +18,7 @@ import {
   todayISO,
 } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
+import { reconciliationBalanceStatus, reconciliationDifference } from "@/lib/agente/reconciliation-balance";
 import type { Permission, Reconciliation } from "@/lib/agente/types";
 
 export function ReconcileView() {
@@ -80,7 +81,7 @@ export function ReconcileView() {
       saidaJustificada,
       valorFinal,
       balanced: cents(valorInicial) === cents(valorFinal),
-      difference: Math.round((valorInicial - valorFinal) * 100) / 100,
+      difference: reconciliationDifference(valorInicial, valorFinal),
       ready:
         parseMoneyInput(inicial) != null &&
         parseMoneyInput(mao) != null &&
@@ -275,11 +276,13 @@ export function ReconcileView() {
           <div className="rounded-2xl bg-canvas p-4 lg:col-span-2">
             <p className="text-sm">{editingId ? "A editar reconciliação" : "Nova reconciliação"}</p>
             <p className="num mt-1 text-3xl font-semibold">{money(preview.valorFinal)}</p>
-            <p className="mt-2 font-semibold">
+            <p className={`mt-2 font-semibold ${!preview.ready || preview.balanced ? "" : preview.difference > 0 ? "text-green-700" : "text-red-700"}`}>
               {preview.ready
-                ? preview.balanced
-                  ? "Equilibrado: inicial igual ao final."
-                  : `Divergente: diferença de ${money(preview.difference)}.`
+                ? reconciliationBalanceStatus(preview.difference) === "balanced"
+                  ? "Equilibrado."
+                  : reconciliationBalanceStatus(preview.difference) === "positive"
+                    ? `Saldo positivo: ${money(preview.difference)}.`
+                    : `Saldo negativo: ${money(preview.difference)}.`
                 : "Preencha os valores."}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -396,8 +399,12 @@ function ReconciliationTable({
               <td className="num" title={row.justificacaoSaida || undefined}>
                 {money(row.saidaJustificada)}
               </td>
-              <td className="num font-semibold">{money(row.valorFinal)}</td>
-              <td>{row.balanced ? "Equilibrado" : `Diferença ${money(row.difference)}`}</td>
+              <td className={`num font-semibold ${row.balanced ? "" : reconciliationBalanceStatus(row.difference) === "positive" ? "text-green-700" : "text-red-700"}`}>{money(row.valorFinal)}</td>
+              <td>
+                <span className={row.balanced ? "" : `inline-flex rounded-full px-2 py-1 text-sm font-semibold ${reconciliationBalanceStatus(row.difference) === "positive" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
+                  {reconciliationBalanceStatus(row.difference) === "balanced" ? "Equilibrado" : reconciliationBalanceStatus(row.difference) === "positive" ? "Saldo positivo" : "Saldo negativo"}
+                </span>
+              </td>
               {canAct && (
                 <td className="flex gap-2">
                   <>

@@ -4,6 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { AGENT_ACCOUNT_DELETION_MESSAGE, canDeleteOwnAccount } from "./account-deletion-policy";
+import { reconciliationDifference } from "./reconciliation-balance";
 import type {
   AgentOption,
   Me,
@@ -1262,7 +1263,7 @@ export const listReconciliations = createServerFn({ method: "POST" })
       const conta = num(row.valor_em_conta);
       const exit = num(row.justified_exit);
       const finalValue = money2(mao + conta - exit);
-      const difference = money2(inicial - finalValue);
+      const difference = reconciliationDifference(inicial, finalValue);
       return {
         id: row.id,
         userId: row.user_id,

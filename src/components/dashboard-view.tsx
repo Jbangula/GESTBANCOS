@@ -14,13 +14,13 @@ const PERIODS = [
   { id: "mes", label: "Este mês" },
 ] as const;
 
-const CHART_TICK_STYLE = { fill: "#0c2d74", fontSize: 15, fontWeight: 600 };
+const CHART_TICK_STYLE = { fill: "var(--color-chart-text)", fontSize: 15, fontWeight: 600 };
 const EMPTY_ROWS: ReportSummary[] = [];
 const tooltipStyle = {
   background: "var(--color-surface)",
   border: "1px solid var(--color-line)",
   borderRadius: 12,
-  color: "#0c2d74",
+  color: "var(--color-chart-text)",
   fontSize: 15,
 };
 
@@ -142,8 +142,8 @@ export function DashboardView() {
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "#0c2d74", fontSize: 15 }}
-                    itemStyle={{ color: "#0c2d74", fontSize: 15 }}
+                    labelStyle={{ color: "var(--color-chart-text)", fontSize: 15 }}
+                    itemStyle={{ color: "var(--color-chart-text)", fontSize: 15 }}
                   />
                   <Bar dataKey="earnings" fill="var(--color-chart)" radius={[8, 8, 0, 0]} />
                 </BarChart>
@@ -168,8 +168,8 @@ export function DashboardView() {
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "#0c2d74", fontSize: 15 }}
-                    itemStyle={{ color: "#0c2d74", fontSize: 15 }}
+                    labelStyle={{ color: "var(--color-chart-text)", fontSize: 15 }}
+                    itemStyle={{ color: "var(--color-chart-text)", fontSize: 15 }}
                   />
                   <Bar dataKey="earnings" fill="var(--color-baby-deep)" radius={[0, 8, 8, 0]} />
                 </BarChart>
