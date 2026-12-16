@@ -111,15 +111,43 @@ export function AppFrame() {
     <div className="min-h-screen">
       <IdleSession email={profile.email} enabled={!gate} />
       <header className="ledger no-print sticky top-0 z-30">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-3 py-3 sm:px-5">
-          <div className="flex shrink-0 items-center gap-3">
-            <Logo />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold tracking-[0.12em] text-baby">{roleLabel(profile.role)}</p>
-              <p className="max-w-48 truncate text-sm font-semibold text-on-navy sm:max-w-64">{profile.companyName}</p>
+        <div className="mx-auto max-w-7xl px-3 py-3 sm:px-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex min-w-0 shrink items-center gap-3">
+              <Logo />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold tracking-[0.12em] text-baby">{roleLabel(profile.role)}</p>
+                <p className="max-w-48 truncate text-sm font-semibold text-on-navy sm:max-w-64">{profile.companyName}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <ThemeQuickToggle tone="ledger" />
+              <Link to="/android" className="hidden rounded-xl px-2 py-2 text-sm font-semibold text-baby md:inline-flex">Android</Link>
+              <button
+                type="button"
+                className="btn btn-baby min-h-10 px-3"
+                aria-label="Partilhar acesso"
+                title="Partilhar acesso"
+                onClick={() => void shareLink(profile.companyName)}
+              >
+                <Share2 size={16} /><span className="hidden lg:inline">Partilhar</span>
+              </button>
+              {!gate && (
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-10 border-on-navy/30 px-3 text-on-navy"
+                  aria-label="Terminar sessão"
+                  title="Terminar sessão"
+                  onClick={() => {
+                    void signOut("/login").catch(() => toast.error("Não foi possível terminar a sessão."));
+                  }}
+                >
+                  <LogOut size={16} />
+                </button>
+              )}
             </div>
           </div>
-          <nav aria-label="Navegação principal" className="order-3 flex w-full gap-1 overflow-x-auto pb-1 sm:order-2 sm:w-auto sm:flex-1">
+          <nav aria-label="Navegação principal" className="mt-3 flex gap-2 overflow-x-auto border-t border-on-navy/15 pt-3 pb-1">
             {items.map((item) => {
               const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
               const Icon = item.icon;
@@ -127,7 +155,7 @@ export function AppFrame() {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold ${active ? "bg-baby text-navy" : "text-on-navy hover:bg-on-navy/10"}`}
+                  className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${active ? "border-baby bg-baby text-navy shadow-sm" : "border-on-navy/20 text-on-navy hover:bg-on-navy/10"}`}
                 >
                   <Icon size={17} />
                   {item.label}
@@ -135,32 +163,6 @@ export function AppFrame() {
               );
             })}
           </nav>
-          <div className="ml-auto flex shrink-0 items-center gap-2 sm:order-3">
-            <ThemeQuickToggle tone="ledger" />
-            <Link to="/android" className="hidden rounded-xl px-2 py-2 text-sm font-semibold text-baby md:inline-flex">Android</Link>
-            <button
-              type="button"
-              className="btn btn-baby min-h-10 px-3"
-              aria-label="Partilhar acesso"
-              title="Partilhar acesso"
-              onClick={() => void shareLink(profile.companyName)}
-            >
-              <Share2 size={16} /><span className="hidden lg:inline">Partilhar</span>
-            </button>
-            {!gate && (
-              <button
-                type="button"
-                className="btn btn-ghost min-h-10 border-on-navy/30 px-3 text-on-navy"
-                aria-label="Terminar sessão"
-                title="Terminar sessão"
-                onClick={() => {
-                  void signOut("/login").catch(() => toast.error("Não foi possível terminar a sessão."));
-                }}
-              >
-                <LogOut size={16} />
-              </button>
-            )}
-          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
