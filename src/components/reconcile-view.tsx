@@ -280,9 +280,7 @@ export function ReconcileView() {
               {preview.ready
                 ? reconciliationBalanceStatus(preview.difference) === "balanced"
                   ? "Equilibrado."
-                  : reconciliationBalanceStatus(preview.difference) === "positive"
-                    ? `Saldo positivo: ${money(preview.difference)}.`
-                    : `Saldo negativo: ${money(preview.difference)}.`
+                  : `${differenceLabel(preview.difference)}.`
                 : "Preencha os valores."}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -402,7 +400,7 @@ function ReconciliationTable({
               <td className={`num font-semibold ${row.balanced ? "" : reconciliationBalanceStatus(row.difference) === "positive" ? "text-green-700" : "text-red-700"}`}>{money(row.valorFinal)}</td>
               <td>
                 <span className={row.balanced ? "" : `inline-flex rounded-full px-2 py-1 text-sm font-semibold ${reconciliationBalanceStatus(row.difference) === "positive" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
-                  {reconciliationBalanceStatus(row.difference) === "balanced" ? "Equilibrado" : reconciliationBalanceStatus(row.difference) === "positive" ? "Saldo positivo" : "Saldo negativo"}
+                  {reconciliationBalanceStatus(row.difference) === "balanced" ? "Equilibrado" : differenceLabel(row.difference)}
                 </span>
               </td>
               {canAct && (
@@ -450,4 +448,10 @@ function ReconciliationTable({
       </table>
     </div>
   );
+}
+
+function differenceLabel(difference: number): string {
+  return reconciliationBalanceStatus(difference) === "positive"
+    ? `Saldo positivo: +${money(Math.abs(difference))}`
+    : `Saldo negativo: ${money(difference)}`;
 }
