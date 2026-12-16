@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
-import { THEME_BOOT, useTheme } from "@/components/theme";
+import { THEME_BOOT, useTheme } from "@/components/theme-state";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Agente BAI";

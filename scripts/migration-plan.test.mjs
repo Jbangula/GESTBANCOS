@@ -56,10 +56,18 @@ test("non-.sql entries are dropped (readdir also yields the auth/ directory)", (
   assert.deepEqual(pendingMigrations(["auth", "README.md"], []), []);
 });
 
-test("the auth schema ships outside the globbed directory", () => {
+test("the auth schema source stays outside the top-level migration scan", () => {
   const migrationsDir = join(projectRoot(), "migrations");
-  assert.deepEqual(pendingMigrations(readdirSync(migrationsDir), []), []);
-  assert.ok(readdirSync(join(migrationsDir, "auth")).includes("0001_auth.sql"));
+  const topLevelEntries = readdirSync(migrationsDir);
+  const authSourceEntries = readdirSync(join(migrationsDir, "auth"));
+  assert.ok(topLevelEntries.includes(AUTH_MIGRATION), "the deployable auth migration copy is at the root");
+  assert.ok(authSourceEntries.includes(AUTH_MIGRATION), "the canonical auth schema is kept in its source folder");
+  assert.ok(!topLevelEntries.includes("auth/0001_auth.sql"));
+  assert.deepEqual(
+    pendingMigrations(["auth", "README.md"], []),
+    [],
+    "subdirectories and non-SQL entries are not migrations",
+  );
 });
 
 test("this workspace's auth schema copy is byte-identical to its source", () => {
