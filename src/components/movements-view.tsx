@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { deleteMovement, listMovements, saveMovement, setMovementActive } from "@/lib/agente/api";
-import { money, payerLabel } from "@/lib/agente/format";
+import { formatNumericInput, money, parseMoneyInput, payerLabel } from "@/lib/agente/format";
+import { NumericInput } from "@/components/numeric-input";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { Payer } from "@/lib/agente/types";
 
@@ -29,7 +30,7 @@ export function MovementsView() {
           name,
           groupName,
           payer,
-          unitValue: Number(unit.replace(",", ".")),
+          unitValue: parseMoneyInput(unit) ?? 0,
         },
       }),
     onSuccess: async () => {
@@ -78,10 +79,10 @@ export function MovementsView() {
         </label>
         <label>
           <span className="label">Valor (Kz)</span>
-          <input
+          <NumericInput
             className="field num"
             value={unit}
-            onChange={(event) => setUnit(event.target.value)}
+            onValueChange={setUnit}
           />
         </label>
         <label>
@@ -145,7 +146,7 @@ function MovementRow({
   };
   onChanged: () => Promise<void>;
 }) {
-  const [unit, setUnit] = useState(String(movement.unitValue).replace(".", ","));
+  const [unit, setUnit] = useState(formatNumericInput(String(movement.unitValue).replace(".", ",")));
   const [name, setName] = useState(movement.name);
   const save = useMutation({
     mutationFn: () =>
@@ -155,7 +156,7 @@ function MovementRow({
           name,
           groupName: movement.groupName,
           payer: movement.payer,
-          unitValue: Number(unit.replace(/\./g, "").replace(",", ".")),
+          unitValue: parseMoneyInput(unit) ?? 0,
         },
       }),
     onSuccess: async () => {
@@ -187,10 +188,10 @@ function MovementRow({
         <span className="badge">{payerLabel(movement.payer)}</span>
       </td>
       <td>
-        <input
+        <NumericInput
           className="field num w-28"
           value={unit}
-          onChange={(event) => setUnit(event.target.value)}
+          onValueChange={setUnit}
           aria-label={`Valor de ${movement.name}`}
         />
       </td>

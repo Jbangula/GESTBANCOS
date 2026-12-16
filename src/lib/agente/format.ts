@@ -1,5 +1,41 @@
 import type { Payer, Role } from "./types";
 
+const THOUSANDS_SEPARATOR = "\u202f";
+
+export function formatNumericInput(raw: string, allowDecimals = true): string {
+  let value = raw.trim().replace(/[\s\u00a0\u202f]/g, "");
+  const negative = value.startsWith("-");
+  value = value.replace(/-/g, "");
+
+  let integerPart = value;
+  let decimalPart = "";
+  let hasDecimal = false;
+  if (allowDecimals) {
+    if (value.includes(",")) {
+      const parts = value.split(",");
+      integerPart = parts.shift() ?? "";
+      decimalPart = parts.join("").replace(/\D/g, "");
+      hasDecimal = true;
+    } else {
+      const dots = value.match(/\./g)?.length ?? 0;
+      const lastDot = value.lastIndexOf(".");
+      const fractionLength = value.length - lastDot - 1;
+      const dotIsDecimal = dots === 1 && (fractionLength === 0 || fractionLength <= 2);
+      if (dotIsDecimal) {
+        integerPart = value.slice(0, lastDot);
+        decimalPart = value.slice(lastDot + 1).replace(/\D/g, "");
+        hasDecimal = true;
+      }
+    }
+  }
+
+  integerPart = integerPart.replace(/\D/g, "");
+  if (!allowDecimals) decimalPart = "";
+  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, THOUSANDS_SEPARATOR);
+  const sign = negative ? "-" : "";
+  return `${sign}${groupedInteger}${hasDecimal ? `,${decimalPart}` : ""}`;
+}
+
 export function money(value: number): string {
   const formatted = new Intl.NumberFormat("pt-PT", {
     minimumFractionDigits: 2,
@@ -57,7 +93,7 @@ export function roleLabel(role: Role): string {
 }
 
 export function parseMoneyInput(raw: string): number | null {
-  const trimmed = raw.trim().replace(/\s/g, "").replace(/kz/gi, "");
+  const trimmed = raw.trim().replace(/[\s\u00a0\u202f]/g, "").replace(/kz/gi, "");
   if (!trimmed) return null;
   const normalized =
     trimmed.includes(",") && trimmed.includes(".")

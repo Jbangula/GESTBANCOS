@@ -8,7 +8,8 @@ import {
   resetMemberPassword,
   updateMember,
 } from "@/lib/agente/api";
-import { roleLabel } from "@/lib/agente/format";
+import { formatNumericInput, parseMoneyInput, roleLabel } from "@/lib/agente/format";
+import { NumericInput } from "@/components/numeric-input";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { Permission, Role, TeamMember } from "@/lib/agente/types";
 
@@ -135,7 +136,7 @@ export function TeamView() {
           accessStart: accessStart || null,
           accessEnd: accessEnd || null,
           accessDays,
-          saldoInicial: Number(saldoInicial.replace(",", ".")) || 0,
+          saldoInicial: parseMoneyInput(saldoInicial) ?? 0,
         },
       }),
     onSuccess: async () => {
@@ -226,11 +227,10 @@ export function TeamView() {
         <div className="md:col-span-2">
           <label>
             <span className="label">Saldo inicial (Kz)</span>
-            <input
+            <NumericInput
               className="field num"
-              inputMode="decimal"
               value={saldoInicial}
-              onChange={(event) => setSaldoInicial(event.target.value)}
+              onValueChange={setSaldoInicial}
               placeholder="0,00"
             />
             <span className="hint">
@@ -282,7 +282,7 @@ function MemberCard({
   const [accessDays, setAccessDays] = useState(
     member.accessDays === "1,2,3,4,5,6,7" ? "" : member.accessDays,
   );
-  const [saldoInicial, setSaldoInicial] = useState(String(member.saldoInicial).replace(".", ","));
+  const [saldoInicial, setSaldoInicial] = useState(formatNumericInput(String(member.saldoInicial).replace(".", ",")));
   const save = useMutation({
     mutationFn: () =>
       updateMember({
@@ -296,7 +296,7 @@ function MemberCard({
           accessStart: accessStart || null,
           accessEnd: accessEnd || null,
           accessDays,
-          saldoInicial: Number(saldoInicial.replace(",", ".")) || 0,
+          saldoInicial: parseMoneyInput(saldoInicial) ?? 0,
         },
       }),
     onSuccess: async () => {
@@ -369,11 +369,10 @@ function MemberCard({
       />
       <label>
         <span className="label">Saldo inicial (Kz)</span>
-        <input
+        <NumericInput
           className="field num"
-          inputMode="decimal"
           value={saldoInicial}
-          onChange={(event) => setSaldoInicial(event.target.value)}
+          onValueChange={setSaldoInicial}
           placeholder="0,00"
         />
       </label>

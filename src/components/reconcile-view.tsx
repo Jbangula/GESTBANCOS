@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { NumericInput } from "@/components/numeric-input";
 import {
   deleteReconciliation,
   listAgents,
@@ -11,6 +12,7 @@ import {
 import {
   cents,
   formatDate,
+  formatNumericInput,
   formatWhen,
   money,
   monthStartISO,
@@ -61,11 +63,11 @@ export function ReconcileView() {
     sourceReports.data?.find((row) => row.userId === selectedUser)?.physicalValue ?? null;
   useEffect(() => {
     if (reportPhysical != null && !mao && !editingId)
-      setMao(String(reportPhysical).replace(".", ","));
+      setMao(formatNumericInput(String(reportPhysical).replace(".", ",")));
   }, [reportPhysical, mao, editingId]);
   useEffect(() => {
     if (!editingId && selectedAgent) {
-      setInicial(String(selectedAgent.saldoInicial).replace(".", ","));
+      setInicial(formatNumericInput(String(selectedAgent.saldoInicial).replace(".", ",")));
     }
   }, [editingId, selectedAgent]);
   const preview = useMemo(() => {
@@ -120,10 +122,10 @@ export function ReconcileView() {
     setEditingId(row.id);
     setUserId(row.userId);
     setBusinessDate(row.businessDate);
-    setInicial(String(row.valorInicial).replace(".", ","));
-    setMao(String(row.valorEmMao).replace(".", ","));
-    setConta(String(row.valorEmConta).replace(".", ","));
-    setSaida(String(row.saidaJustificada).replace(".", ","));
+    setInicial(formatNumericInput(String(row.valorInicial).replace(".", ",")));
+    setMao(formatNumericInput(String(row.valorEmMao).replace(".", ",")));
+    setConta(formatNumericInput(String(row.valorEmConta).replace(".", ",")));
+    setSaida(formatNumericInput(String(row.saidaJustificada).replace(".", ",")));
     setJustificacaoSaida(row.justificacaoSaida);
     setNote(row.note);
   };
@@ -208,11 +210,10 @@ export function ReconcileView() {
           </label>
           <label>
             <span className="label">Saldo inicial</span>
-            <input
+            <NumericInput
               className="field num"
-              inputMode="decimal"
               value={inicial}
-              onChange={(event) => setInicial(event.target.value)}
+              onValueChange={setInicial}
               placeholder="0,00"
             />
             {!editingId && selectedAgent && (
@@ -223,11 +224,10 @@ export function ReconcileView() {
           </label>
           <label>
             <span className="label">Valor em mão</span>
-            <input
+            <NumericInput
               className="field num"
-              inputMode="decimal"
               value={mao}
-              onChange={(event) => setMao(event.target.value)}
+              onValueChange={setMao}
               placeholder="0,00"
             />
             {reportPhysical != null && (
@@ -238,21 +238,19 @@ export function ReconcileView() {
           </label>
           <label>
             <span className="label">Valor em conta</span>
-            <input
+            <NumericInput
               className="field num"
-              inputMode="decimal"
               value={conta}
-              onChange={(event) => setConta(event.target.value)}
+              onValueChange={setConta}
               placeholder="0,00"
             />
           </label>
           <label>
             <span className="label">Saída justificada</span>
-            <input
+            <NumericInput
               className="field num"
-              inputMode="decimal"
               value={saida}
-              onChange={(event) => setSaida(event.target.value)}
+              onValueChange={setSaida}
               placeholder="0,00"
             />
           </label>

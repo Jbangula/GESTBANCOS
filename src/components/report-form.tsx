@@ -3,7 +3,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { deleteReport, listAgents, saveReport } from "@/lib/agente/api";
-import { formatDate, formatWhen, money, payerLabel, todayISO } from "@/lib/agente/format";
+import { formatDate, formatNumericInput, formatWhen, money, payerLabel, todayISO } from "@/lib/agente/format";
+import { NumericInput } from "@/components/numeric-input";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { ReportDetail, ReportLine } from "@/lib/agente/types";
 
@@ -30,7 +31,7 @@ export function ReportForm({
   const [selectedAgentId, setSelectedAgentId] = useState(detail?.userId ?? "");
   const [recipientEmail, setRecipientEmail] = useState(detail?.recipientEmail ?? "");
   const [physicalRaw, setPhysicalRaw] = useState(
-    detail?.physicalValue == null ? "" : String(detail.physicalValue).replace(".", ","),
+    detail?.physicalValue == null ? "" : formatNumericInput(String(detail.physicalValue).replace(".", ",")),
   );
   const [note, setNote] = useState(detail?.note ?? "");
   const [qty, setQty] = useState<Record<string, number>>(() =>
@@ -227,13 +228,13 @@ export function ReportForm({
         </label>
         <label>
           <span className="label">Valor físico (Kz)</span>
-          <input
+          <NumericInput
             className="field num"
             inputMode="decimal"
             placeholder="0,00"
             value={physicalRaw}
             disabled={!editable}
-            onChange={(event) => setPhysicalRaw(event.target.value)}
+            onValueChange={setPhysicalRaw}
           />
           <span className="hint">
             Declarado à parte. Não multiplica nem soma com os movimentos.
@@ -283,17 +284,14 @@ export function ReportForm({
                     >
                       −
                     </button>
-                    <input
+                    <NumericInput
                       className="num"
-                      inputMode="numeric"
+                      allowDecimals={false}
                       aria-label={`Quantidade de ${line.name}`}
-                      value={quantity}
+                      value={String(quantity)}
                       disabled={!editable}
-                      onChange={(event) => {
-                        const next = Math.max(
-                          0,
-                          Math.floor(Number(event.target.value.replace(/\D/g, "")) || 0),
-                        );
+                      onValueChange={(input) => {
+                        const next = Math.max(0, Math.floor(Number(input.replace(/\D/g, "")) || 0));
                         setQty((prev) => ({ ...prev, [line.movementId]: next }));
                       }}
                     />
