@@ -7,6 +7,7 @@ import { signOut } from "@/lib/auth/client";
 import { errorText, useMe, usePublicMeta } from "@/lib/agente/hooks";
 import { AndroidInstall } from "@/components/android-install";
 import { ThemeChooser } from "@/components/theme";
+import { canDeleteOwnAccount } from "@/lib/agente/account-deletion-policy";
 import { LogOut } from "lucide-react";
 
 export function SettingsView() {
@@ -21,10 +22,8 @@ export function SettingsView() {
   const [nextPassword, setNextPassword] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
 
-  if (!profile) return null;
-
   const saveCompany = useMutation({
-    mutationFn: () => updateCompany({ data: company || profile.companyName }),
+    mutationFn: () => updateCompany({ data: company || profile?.companyName || "" }),
     onSuccess: async () => {
       toast.success("Nome da empresa actualizado.");
       await queryClient.invalidateQueries({ queryKey: ["me"] });
@@ -60,6 +59,8 @@ export function SettingsView() {
     },
     onError: (error) => toast.error(errorText(error)),
   });
+
+  if (!profile) return null;
 
   const companyValue = company || profile.companyName;
   const nameValue = name || profile.name;
@@ -148,15 +149,17 @@ export function SettingsView() {
         </p>
       </section>
 
-      <section className="card grid gap-3 p-4">
-        <h2 className="text-xl">Eliminar a minha conta</h2>
-        <p className="hint">Os relatórios desta conta são apagados. Se for o único administrador, crie outro primeiro.</p>
-        <label>
-          <span className="label">Confirme com a palavra-passe</span>
-          <input className="field" type="password" value={confirmDelete} onChange={(event) => setConfirmDelete(event.target.value)} />
-        </label>
-        <button type="button" className="btn btn-ghost w-fit" disabled={remove.isPending} onClick={() => remove.mutate()}>Eliminar conta</button>
-      </section>
+      {canDeleteOwnAccount(profile.role) && (
+        <section className="card grid gap-3 p-4">
+          <h2 className="text-xl">Eliminar a minha conta</h2>
+          <p className="hint">Os relatórios desta conta são apagados. Se for o único administrador, crie outro primeiro.</p>
+          <label>
+            <span className="label">Confirme com a palavra-passe</span>
+            <input className="field" type="password" value={confirmDelete} onChange={(event) => setConfirmDelete(event.target.value)} />
+          </label>
+          <button type="button" className="btn btn-ghost w-fit" disabled={remove.isPending} onClick={() => remove.mutate()}>Eliminar conta</button>
+        </section>
+      )}
     </div>
   );
 }

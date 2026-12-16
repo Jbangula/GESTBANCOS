@@ -1,16 +1,13 @@
-import { useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   Files,
   LayoutDashboard,
   LogOut,
-  Menu,
   Scale,
   Settings,
   Share2,
   SlidersHorizontal,
   Users,
-  X,
 } from "lucide-react";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { signOut } from "@/lib/auth/client";
@@ -18,7 +15,7 @@ import { hasGateSessionMarker } from "@/lib/auth/gate-session-marker";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { roleLabel } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
-import type { MeOk, Permission, Role } from "@/lib/agente/types";
+import type { Permission, Role } from "@/lib/agente/types";
 import { Logo } from "./logo";
 import { ThemeQuickToggle } from "./theme";
 import { IdleSession } from "./idle-session";
@@ -33,12 +30,7 @@ const NAV: {
 }[] = [
   { to: "/", label: "Painel", icon: LayoutDashboard, roles: ["admin", "supervisor", "agente"] },
   { to: "/relatorios", label: "Relatórios", icon: Files, roles: ["admin", "supervisor", "agente"] },
-  {
-    to: "/reconciliacao",
-    label: "Reconciliação",
-    icon: Scale,
-    roles: ["admin", "supervisor", "agente"],
-  },
+  { to: "/reconciliacao", label: "Reconciliação", icon: Scale, roles: ["admin", "supervisor", "agente"] },
   {
     to: "/movimentos",
     label: "Movimentos",
@@ -53,12 +45,7 @@ const NAV: {
     roles: ["admin", "supervisor", "agente"],
     permission: "manageTeam",
   },
-  {
-    to: "/definicoes",
-    label: "Definições",
-    icon: Settings,
-    roles: ["admin", "supervisor", "agente"],
-  },
+  { to: "/definicoes", label: "Definições", icon: Settings, roles: ["admin", "supervisor", "agente"] },
 ];
 
 async function shareLink(company: string) {
@@ -78,7 +65,6 @@ async function shareLink(company: string) {
 export function AppFrame() {
   const { user, isPending } = useCurrentUserState();
   const me = useMe(!isPending && !!user);
-  const [open, setOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   if (isPending || (user && me.isPending))
@@ -122,161 +108,65 @@ export function AppFrame() {
   );
   const gate = hasGateSessionMarker();
   return (
-    <div className="min-h-screen lg:flex">
+    <div className="min-h-screen">
       <IdleSession email={profile.email} enabled={!gate} />
-      <aside className="ledger relative hidden w-64 shrink-0 lg:flex lg:min-h-screen lg:flex-col lg:justify-between lg:p-5">
-        <SidebarBody
-          profile={profile}
-          items={items}
-          pathname={pathname}
-          gate={gate}
-          onNavigate={() => undefined}
-        />
-      </aside>
-      <div className="min-w-0 flex-1">
-        <header className="no-print sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur lg:hidden">
-          <div className="flex items-center gap-2">
+      <header className="ledger no-print sticky top-0 z-30">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-2 px-3 py-3 sm:px-5">
+          <div className="flex shrink-0 items-center gap-3">
             <Logo />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{profile.companyName}</p>
-              <p className="text-xs text-muted">{roleLabel(profile.role)}</p>
+              <p className="text-xs font-semibold tracking-[0.12em] text-baby">{roleLabel(profile.role)}</p>
+              <p className="max-w-48 truncate text-sm font-semibold text-on-navy sm:max-w-64">{profile.companyName}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <ThemeQuickToggle />
+          <nav aria-label="Navegação principal" className="order-3 flex w-full gap-1 overflow-x-auto pb-1 sm:order-2 sm:w-auto sm:flex-1">
+            {items.map((item) => {
+              const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-semibold ${active ? "bg-baby text-navy" : "text-on-navy hover:bg-on-navy/10"}`}
+                >
+                  <Icon size={17} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:order-3">
+            <ThemeQuickToggle tone="ledger" />
+            <Link to="/android" className="hidden rounded-xl px-2 py-2 text-sm font-semibold text-baby md:inline-flex">Android</Link>
+            <button
+              type="button"
+              className="btn btn-baby min-h-10 px-3"
+              aria-label="Partilhar acesso"
+              title="Partilhar acesso"
+              onClick={() => void shareLink(profile.companyName)}
+            >
+              <Share2 size={16} /><span className="hidden lg:inline">Partilhar</span>
+            </button>
             {!gate && (
               <button
                 type="button"
-                className="btn btn-ghost px-3"
+                className="btn btn-ghost min-h-10 border-on-navy/30 px-3 text-on-navy"
                 aria-label="Terminar sessão"
+                title="Terminar sessão"
                 onClick={() => {
-                  void signOut("/login").catch(() =>
-                    toast.error("Não foi possível terminar a sessão."),
-                  );
+                  void signOut("/login").catch(() => toast.error("Não foi possível terminar a sessão."));
                 }}
               >
-                <LogOut size={18} />
+                <LogOut size={16} />
               </button>
             )}
-            <button
-              type="button"
-              className="btn btn-ghost px-3"
-              onClick={() => setOpen(true)}
-              aria-label="Abrir menu"
-            >
-              <Menu size={18} />
-            </button>
           </div>
-        </header>
-        {open && (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <button
-              type="button"
-              className="absolute inset-0 bg-navy/40"
-              aria-label="Fechar menu"
-              onClick={() => setOpen(false)}
-            />
-            <div className="ledger absolute inset-y-0 left-0 flex w-80 max-w-full flex-col p-5">
-              <button
-                type="button"
-                className="btn btn-ghost mb-4 self-end border-on-navy/30 text-on-navy"
-                onClick={() => setOpen(false)}
-              >
-                <X size={18} /> Fechar
-              </button>
-              <SidebarBody
-                profile={profile}
-                items={items}
-                pathname={pathname}
-                gate={gate}
-                onNavigate={() => setOpen(false)}
-              />
-            </div>
-          </div>
-        )}
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
-          <Outlet />
-        </main>
-      </div>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+        <Outlet />
+      </main>
     </div>
-  );
-}
-
-function SidebarBody({
-  profile,
-  items,
-  pathname,
-  gate,
-  onNavigate,
-}: {
-  profile: MeOk;
-  items: typeof NAV;
-  pathname: string;
-  gate: boolean;
-  onNavigate: () => void;
-}) {
-  return (
-    <>
-      <div>
-        <div className="flex items-center gap-3">
-          <Logo />
-          <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.16em] text-baby">AGENTE</p>
-            <p className="truncate text-base font-semibold text-on-navy">{profile.companyName}</p>
-          </div>
-        </div>
-        <nav className="mt-8 grid gap-1">
-          {items.map((item) => {
-            const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={onNavigate}
-                className={`flex min-h-11 items-center gap-3 rounded-2xl px-3 text-sm font-semibold ${active ? "bg-baby text-navy" : "text-on-navy hover:bg-on-navy/10"}`}
-              >
-                <Icon size={18} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-      <div className="mt-8 grid gap-3">
-        <ThemeQuickToggle tone="ledger" />
-        <Link
-          to="/android"
-          onClick={onNavigate}
-          className="text-center text-sm font-semibold text-baby"
-        >
-          Aplicação Android
-        </Link>
-        <button
-          type="button"
-          className="btn btn-baby w-full"
-          onClick={() => shareLink(profile.companyName)}
-        >
-          <Share2 size={16} /> Partilhar acesso
-        </button>
-        <div className="rounded-2xl bg-on-navy/10 p-3">
-          <p className="truncate text-sm font-semibold text-on-navy">{profile.name}</p>
-          <p className="truncate text-xs text-baby">{profile.email}</p>
-          <p className="mt-1 text-xs text-on-navy/80">{roleLabel(profile.role)}</p>
-        </div>
-        {!gate && (
-          <button
-            type="button"
-            className="btn btn-ghost w-full border-on-navy/30 text-on-navy"
-            onClick={() => {
-              void signOut("/login").catch(() => toast.error("Não foi possível sair."));
-            }}
-          >
-            <LogOut size={16} /> Terminar sessão
-          </button>
-        )}
-      </div>
-    </>
   );
 }
 
@@ -284,7 +174,7 @@ function NoAccess({ email, company }: { email: string; company: string }) {
   const gate = hasGateSessionMarker();
   return (
     <main className="grid min-h-screen place-items-center p-6">
-      <div className="card w-full max-w-lg p-6 sm:p-8">
+      <div className="card max-w-lg p-6 sm:p-8">
         <Logo />
         <h1 className="mt-4 text-3xl">{company}</h1>
         <p className="mt-3 text-lg">Esta conta ainda não tem acesso.</p>

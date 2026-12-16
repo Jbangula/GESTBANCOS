@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { listAgents, listReports } from "@/lib/agente/api";
-import { formatDate, money, monthStartISO, payerLabel, shiftISO, todayISO } from "@/lib/agente/format";
+import { formatDate, money, monthStartISO, shiftISO, todayISO } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { ReportSummary } from "@/lib/agente/types";
 
@@ -14,11 +14,14 @@ const PERIODS = [
   { id: "mes", label: "Este mês" },
 ] as const;
 
+const CHART_TICK_STYLE = { fill: "#0c2d74", fontSize: 15, fontWeight: 600 };
+const EMPTY_ROWS: ReportSummary[] = [];
 const tooltipStyle = {
   background: "var(--color-surface)",
   border: "1px solid var(--color-line)",
   borderRadius: 12,
-  color: "var(--color-ink)",
+  color: "#0c2d74",
+  fontSize: 15,
 };
 
 function rangeFor(period: string) {
@@ -31,9 +34,11 @@ function rangeFor(period: string) {
 
 export function DashboardView() {
   const me = useMe();
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]["id"]>("7");
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]["id"] | "custom">("7");
+  const [dateRange, setDateRange] = useState(() => rangeFor("7"));
   const [agentId, setAgentId] = useState("all");
-  const range = rangeFor(period);
+  const range = dateRange;
+  const validRange = Boolean(range.from && range.to && range.from <= range.to);
   const role = me.data?.ok ? me.data.role : "agente";
   const agents = useQuery({
     queryKey: ["agents"],
@@ -44,13 +49,23 @@ export function DashboardView() {
     queryKey: ["reports", range.from, range.to, agentId, false],
     queryFn: () => listReports({ data: { ...range, userId: agentId, drafts: false } }),
     refetchInterval: 8000,
-    enabled: me.data?.ok === true,
+    enabled: me.data?.ok === true && validRange,
   });
 
-  const rows = reports.data ?? [];
+  const rows = reports.data ?? EMPTY_ROWS;
   const totals = useMemo(() => summarize(rows), [rows]);
   const byDay = useMemo(() => groupDays(rows), [rows]);
   const byAgent = useMemo(() => groupAgents(rows), [rows]);
+
+  function choosePeriod(next: (typeof PERIODS)[number]["id"]) {
+    setPeriod(next);
+    setDateRange(rangeFor(next));
+  }
+
+  function changeDate(key: "from" | "to", value: string) {
+    setPeriod("custom");
+    setDateRange((current) => ({ ...current, [key]: value }));
+  }
 
   return (
     <div className="grid gap-5">
@@ -58,7 +73,7 @@ export function DashboardView() {
         <div>
           <p className="text-sm font-semibold tracking-[0.14em] text-baby-deep">RENDIMENTO</p>
           <h1 className="text-3xl sm:text-4xl">Painel de movimentos</h1>
-          <p className="hint mt-1">Actualiza sozinho a cada poucos segundos. O valor físico não entra na soma.</p>
+          <p className="hint mt-1">Actualiza sozinho a cada poucos segundos.</p>
         </div>
         <Link to="/relatorios/novo" className="btn btn-primary">Novo relatório</Link>
       </header>
@@ -70,38 +85,50 @@ export function DashboardView() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {PERIODS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={item.id === period ? "btn btn-primary" : "btn btn-ghost"}
-            onClick={() => setPeriod(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-        {role !== "agente" && (
-          <select className="select max-w-xs" value={agentId} onChange={(event) => setAgentId(event.target.value)} aria-label="Filtrar agente">
-            <option value="all">Todos os agentes</option>
-            {(agents.data ?? []).map((agent) => (
-              <option key={agent.id} value={agent.id}>{agent.name}</option>
-            ))}
-          </select>
-        )}
-      </div>
+      <section className="card grid gap-3 p-4" aria-label="Filtros dos relatórios">
+        <div className="flex flex-wrap gap-2">
+          {PERIODS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={item.id === period ? "btn btn-primary" : "btn btn-ghost"}
+              onClick={() => choosePeriod(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+          {role !== "agente" && (
+            <select className="select max-w-xs" value={agentId} onChange={(event) => setAgentId(event.target.value)} aria-label="Filtrar agente">
+              <option value="all">Todos os agentes</option>
+              {(agents.data ?? []).map((agent) => (
+                <option key={agent.id} value={agent.id}>{agent.name}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1">
+            <span className="label">Data inicial</span>
+            <input className="field min-w-44" type="date" required value={range.from} max={range.to || undefined} onChange={(event) => changeDate("from", event.target.value)} />
+          </label>
+          <label className="grid gap-1">
+            <span className="label">Data final</span>
+            <input className="field min-w-44" type="date" required value={range.to} min={range.from || undefined} onChange={(event) => changeDate("to", event.target.value)} />
+          </label>
+        </div>
+        {!validRange && <p className="text-sm font-semibold text-red-700">A data inicial não pode ser posterior à data final.</p>}
+      </section>
 
       {reports.isError && <p className="card p-4 text-sm">{errorText(reports.error)}</p>}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-3">
         <Kpi label="Rendimento" value={money(totals.earnings)} note="Quantidade × valor do movimento" />
         <Kpi label="Movimentos" value={String(totals.movements)} note="Operações registadas" />
-        <Kpi label="Relatórios" value={String(rows.length)} note={`${formatDate(range.from)} – ${formatDate(range.to)}`} />
-        <Kpi label="Valor físico" value={money(totals.physical)} note="Informativo. Fora do cálculo." />
+        <Kpi label="Relatórios" value={String(rows.length)} note={validRange ? `${formatDate(range.from)} – ${formatDate(range.to)}` : "Escolha um intervalo válido"} />
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-5">
-        <article className="card p-4 lg:col-span-3">
+      <section className="grid gap-4">
+        <article className="card p-4">
           <h2 className="text-xl">Rendimento por dia</h2>
           <div className="mt-3 h-64 text-muted">
             {byDay.length === 0 ? (
@@ -110,28 +137,19 @@ export function DashboardView() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={byDay}>
                   <CartesianGrid vertical={false} stroke="var(--color-line)" />
-                  <XAxis dataKey="label" tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} width={48} />
+                  <XAxis dataKey="label" tick={CHART_TICK_STYLE} axisLine={false} tickLine={false} />
+                  <YAxis tick={CHART_TICK_STYLE} axisLine={false} tickLine={false} width={64} />
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "var(--color-ink)" }}
-                    itemStyle={{ color: "var(--color-ink)" }}
+                    labelStyle={{ color: "#0c2d74", fontSize: 15 }}
+                    itemStyle={{ color: "#0c2d74", fontSize: 15 }}
                   />
                   <Bar dataKey="earnings" fill="var(--color-chart)" radius={[8, 8, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
           </div>
-        </article>
-        <article className="card p-4 lg:col-span-2">
-          <h2 className="text-xl">Quem paga</h2>
-          <ul className="mt-4 grid gap-3">
-            <PayerRow label={payerLabel("BAI")} value={totals.bai} total={totals.earnings} />
-            <PayerRow label={payerLabel("AB")} value={totals.ab} total={totals.earnings} />
-            <PayerRow label={payerLabel("MISTO")} value={totals.misto} total={totals.earnings} />
-          </ul>
-          <p className="hint mt-4">BAI, AB ou ambos, conforme a tabela de movimentos. Não há dupla contagem.</p>
         </article>
       </section>
 
@@ -145,13 +163,13 @@ export function DashboardView() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={byAgent} layout="vertical" margin={{ left: 16 }}>
                   <CartesianGrid horizontal={false} stroke="var(--color-line)" />
-                  <XAxis type="number" tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" width={120} tick={{ fill: "currentColor", fontSize: 12 }} axisLine={false} tickLine={false} />
+                  <XAxis type="number" tick={CHART_TICK_STYLE} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" width={120} tick={CHART_TICK_STYLE} axisLine={false} tickLine={false} />
                   <Tooltip
                     formatter={(value) => money(Number(value ?? 0))}
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: "var(--color-ink)" }}
-                    itemStyle={{ color: "var(--color-ink)" }}
+                    labelStyle={{ color: "#0c2d74", fontSize: 15 }}
+                    itemStyle={{ color: "#0c2d74", fontSize: 15 }}
                   />
                   <Bar dataKey="earnings" fill="var(--color-baby-deep)" radius={[0, 8, 8, 0]} />
                 </BarChart>
@@ -210,21 +228,6 @@ function Kpi({ label, value, note }: { label: string; value: string; note: strin
       <p className="num mt-1 text-2xl font-semibold">{value}</p>
       <p className="hint mt-1">{note}</p>
     </article>
-  );
-}
-
-function PayerRow({ label, value, total }: { label: string; value: number; total: number }) {
-  const width = total > 0 ? Math.max(4, Math.round((value / total) * 100)) : 0;
-  return (
-    <li>
-      <div className="mb-1 flex items-center justify-between text-sm">
-        <span className="font-semibold">{label}</span>
-        <span className="num">{money(value)}</span>
-      </div>
-      <div className="h-2 rounded-full bg-canvas">
-        <div className="h-2 rounded-full bg-chart" style={{ width: `${value > 0 ? width : 0}%` }} />
-      </div>
-    </li>
   );
 }
 

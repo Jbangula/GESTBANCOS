@@ -3,6 +3,7 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
+import { AGENT_ACCOUNT_DELETION_MESSAGE, canDeleteOwnAccount } from "./account-deletion-policy";
 import type {
   AgentOption,
   Me,
@@ -1644,6 +1645,7 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
   .validator((password: string) => password)
   .handler(async ({ context, data: password }) => {
     const actor = await requireActor(context.userId);
+    if (!canDeleteOwnAccount(actor.role)) fail(AGENT_ACCOUNT_DELETION_MESSAGE);
     const sql = await getSql();
     if (actor.role === "admin") {
       const others = await sql<{ n: number }>`
