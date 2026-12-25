@@ -47,7 +47,7 @@ const NAV: {
     roles: ["admin", "supervisor", "agente"],
     permission: "manageTeam",
   },
-  { to: "/workspace", label: "Workspace", icon: Cloud, roles: ["admin", "supervisor", "agente"] },
+  { to: "/workspace", label: "Workspace", icon: Cloud, roles: ["admin", "supervisor"] },
   { to: "/definicoes", label: "Definições", icon: Settings, roles: ["admin", "supervisor", "agente"] },
 ];
 

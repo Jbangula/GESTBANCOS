@@ -72,15 +72,18 @@ export function GoogleWorkspaceView() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
+  const canManageWorkspace =
+    me.data?.ok === true && (me.data.role === "admin" || me.data.role === "supervisor");
+
   const reportsQuery = useQuery({
     queryKey: ["workspace-reports", from, to],
     queryFn: () => listReports({ data: { from, to, userId: "all", drafts: true } }),
-    enabled: me.data?.ok === true,
+    enabled: canManageWorkspace,
   });
   const reconsQuery = useQuery({
     queryKey: ["workspace-recons", from, to],
     queryFn: () => listReconciliations({ data: { from, to, userId: "all" } }),
-    enabled: me.data?.ok === true,
+    enabled: canManageWorkspace,
   });
 
   const reports = reportsQuery.data ?? [];
@@ -88,6 +91,10 @@ export function GoogleWorkspaceView() {
   const companyName = me.data?.ok ? me.data.companyName : "Agente BAI";
 
   useEffect(() => {
+    if (!canManageWorkspace) {
+      setIsCheckingAuth(false);
+      return;
+    }
     const unsubscribe = initGoogleWorkspaceAuth(
       (signedInUser, accessToken) => {
         setGoogleUser(signedInUser);
@@ -103,7 +110,7 @@ export function GoogleWorkspaceView() {
       },
     );
     return unsubscribe;
-  }, []);
+  }, [canManageWorkspace]);
 
   const handleAuthError = (err: unknown) => {
     const status = (err as { status?: number })?.status;
@@ -252,11 +259,23 @@ export function GoogleWorkspaceView() {
     );
   };
 
-  if (isCheckingAuth) {
+  if (me.isPending || isCheckingAuth) {
     return (
       <div className="card p-6">
         <p className="hint">A verificar ligação com Google Workspace…</p>
       </div>
+    );
+  }
+
+  if (!canManageWorkspace) {
+    return (
+      <section className="card grid gap-2 p-6">
+        <p className="text-sm font-semibold tracking-[0.14em] text-baby-deep">GOOGLE WORKSPACE</p>
+        <h1 className="text-2xl sm:text-3xl">Acesso restrito</h1>
+        <p className="hint">
+          A importação, exportação, retirada de documentos e o Google Workspace estão disponíveis apenas para administradores e supervisores.
+        </p>
+      </section>
     );
   }
 

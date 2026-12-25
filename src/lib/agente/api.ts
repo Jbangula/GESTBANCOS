@@ -48,6 +48,8 @@ type Actor = {
   accessEnd: string | null;
   accessDays: string;
   isPrincipal: boolean;
+  accountNumber: string;
+  agentPost: string;
 };
 
 function fail(message: string): never {
@@ -235,10 +237,13 @@ async function readActor(
     company_slug: string | null;
     company_name: string | null;
     company_active: boolean | null;
+    account_number: string | null;
+    agent_post: string | null;
   }>`
     select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
+           p.account_number, p.agent_post,
            c.slug as company_slug, c.name as company_name, c.active as company_active
     from "user" u
     left join profiles p on p.user_id = u.id
@@ -280,10 +285,13 @@ async function readActor(
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
+        account_number: string | null;
+        agent_post: string | null;
       }>`
         select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
+           p.account_number, p.agent_post,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -326,10 +334,13 @@ async function readActor(
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
+        account_number: string | null;
+        agent_post: string | null;
       }>`
         select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
+           p.account_number, p.agent_post,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -378,6 +389,8 @@ async function readActor(
     accessEnd: row.access_end,
     accessDays: row.access_days || "1,2,3,4,5,6,7",
     isPrincipal: row.email.toLowerCase() === MASTER_EMAIL,
+    accountNumber: asText(row.account_number),
+    agentPost: asText(row.agent_post),
   };
 }
 
@@ -584,6 +597,8 @@ export const loadMe = createServerFn({ method: "GET" })
       accessEnd: actor.accessEnd,
       accessDays: actor.accessDays,
       isPrincipal: actor.isPrincipal,
+      accountNumber: actor.accountNumber,
+      agentPost: actor.agentPost,
     };
   });
 
@@ -750,7 +765,7 @@ export const listReports = createServerFn({ method: "POST" })
         and (${scope}::text = 'all' or r.user_id = ${scope})
       group by r.id, r.user_id, u.name, r.business_date, r.status, r.submitted_at,
                r.updated_at, r.recipient_email, r.physical_value, r.created_at
-      order by r.business_date desc, r.created_at desc
+      order by lower(u.name) asc, r.business_date desc, r.created_at desc
       limit 1000
     `;
     return rows.map((row) => {
@@ -1539,6 +1554,7 @@ export const importReports = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: rows }) => {
     const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor"]);
     const sql = await getSql();
     const companyUsers = await sql<{ id: string; name: string; email: string; username: string | null }>`
       select u.id, u.name, u.email, p.username
@@ -1621,6 +1637,7 @@ export const importReconciliations = createServerFn({ method: "POST" })
   })
   .handler(async ({ context, data: rows }) => {
     const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor"]);
     assertPermission(actor, "editReconciliations");
     const sql = await getSql();
     const companyUsers = await sql<{ id: string; name: string; email: string; username: string | null }>`
@@ -2081,6 +2098,27 @@ export const updateOwnName = createServerFn({ method: "POST" })
     await requireActor(context.userId);
     const sql = await getSql();
     await sql`update "user" set name = ${data}, "updatedAt" = now() where id = ${context.userId}`;
+    return { ok: true as const };
+  });
+
+export const updateOwnAgentDetails = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { accountNumber: string; agentPost: string }) => {
+    const accountNumber = String(input.accountNumber ?? "").trim();
+    const agentPost = String(input.agentPost ?? "").trim();
+    if (accountNumber.length > 60) fail("O número de conta deve ter no máximo 60 caracteres.");
+    if (agentPost.length > 120) fail("O posto do agente deve ter no máximo 120 caracteres.");
+    return { accountNumber, agentPost };
+  })
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    await sql`
+      update profiles
+      set account_number = ${data.accountNumber},
+          agent_post = ${data.agentPost}
+      where user_id = ${actor.id} and company_id = ${actor.companyId}
+    `;
     return { ok: true as const };
   });
 

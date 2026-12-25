@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { changeOwnPassword, deleteOwnAccount, updateCompany, updateOwnName } from "@/lib/agente/api";
+import { changeOwnPassword, deleteOwnAccount, updateCompany, updateOwnAgentDetails, updateOwnName } from "@/lib/agente/api";
 import { signOut } from "@/lib/auth/client";
 import { errorText, useMe, usePublicMeta } from "@/lib/agente/hooks";
 import { AndroidInstall } from "@/components/android-install";
@@ -18,6 +18,8 @@ export function SettingsView() {
   const profile = me.data?.ok ? me.data : null;
   const [company, setCompany] = useState(profile?.companyName ?? "");
   const [name, setName] = useState(profile?.name ?? "");
+  const [accountNumber, setAccountNumber] = useState<string | null>(null);
+  const [agentPost, setAgentPost] = useState<string | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
   const [confirmDelete, setConfirmDelete] = useState("");
@@ -35,6 +37,22 @@ export function SettingsView() {
     mutationFn: () => updateOwnName({ data: name }),
     onSuccess: async () => {
       toast.success("Nome actualizado.");
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (error) => toast.error(errorText(error)),
+  });
+  const saveAgentDetails = useMutation({
+    mutationFn: () =>
+      updateOwnAgentDetails({
+        data: {
+          accountNumber: accountNumber ?? profile?.accountNumber ?? "",
+          agentPost: agentPost ?? profile?.agentPost ?? "",
+        },
+      }),
+    onSuccess: async () => {
+      setAccountNumber(null);
+      setAgentPost(null);
+      toast.success("Dados do agente actualizados.");
       await queryClient.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (error) => toast.error(errorText(error)),
@@ -64,6 +82,8 @@ export function SettingsView() {
 
   const companyValue = company || profile.companyName;
   const nameValue = name || profile.name;
+  const accountNumberValue = accountNumber ?? profile.accountNumber;
+  const agentPostValue = agentPost ?? profile.agentPost;
 
   return (
     <div className="grid gap-5">
@@ -125,6 +145,39 @@ export function SettingsView() {
         <h2 className="text-xl">O seu nome</h2>
         <input className="field" value={nameValue} onChange={(event) => setName(event.target.value)} />
         <button type="button" className="btn btn-primary w-fit" disabled={saveName.isPending} onClick={() => saveName.mutate()}>Actualizar nome</button>
+      </section>
+
+      <section className="card grid gap-3 p-4">
+        <h2 className="text-xl">Dados do agente</h2>
+        <p className="hint">Registe o seu número de conta e o posto onde opera.</p>
+        <label>
+          <span className="label">Número de conta</span>
+          <input
+            className="field"
+            value={accountNumberValue}
+            maxLength={60}
+            placeholder="Ex.: 0040.0000.0000.0000"
+            onChange={(event) => setAccountNumber(event.target.value)}
+          />
+        </label>
+        <label>
+          <span className="label">Posto do agente</span>
+          <input
+            className="field"
+            value={agentPostValue}
+            maxLength={120}
+            placeholder="Ex.: Posto Maianga / Balcão 02"
+            onChange={(event) => setAgentPost(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary w-fit"
+          disabled={saveAgentDetails.isPending}
+          onClick={() => saveAgentDetails.mutate()}
+        >
+          Guardar dados do agente
+        </button>
       </section>
 
       <section className="card grid gap-3 p-4">

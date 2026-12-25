@@ -431,69 +431,95 @@ export function ReportForm({
         </div>
       )}
 
-      {groups.map(([group, groupLines]) => (
-        <section key={group} className="card p-4">
-          <h2 className="text-lg">{group}</h2>
-          <div className="mt-3 grid gap-3">
-            {groupLines.map((line) => {
-              const quantity = qty[line.movementId] ?? 0;
-              return (
-                <div
-                  key={line.movementId}
-                  className="grid items-center gap-3 border-b border-line py-3 last:border-0 sm:grid-cols-[1fr_auto_auto]"
-                >
-                  <div>
-                    <p className="font-semibold">{line.name}</p>
-                    <p className="hint">
-                      <span className="badge">{payerLabel(line.payer)}</span>{" "}
-                      <span className="num">{money(line.unitValue)} por movimento</span>
-                    </p>
+      {groups.map(([group, groupLines]) => {
+        const groupCount = groupLines.reduce((sum, line) => sum + (qty[line.movementId] ?? 0), 0);
+        const groupTotal = groupLines.reduce(
+          (sum, line) => sum + (qty[line.movementId] ?? 0) * line.unitValue,
+          0,
+        );
+        return (
+          <section key={group} className="card p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-lg">{group}</h2>
+              <p className="hint num">
+                {groupCount} mov. · <span className="font-semibold text-ink">{money(groupTotal)}</span>
+              </p>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {groupLines.map((line) => {
+                const quantity = qty[line.movementId] ?? 0;
+                const active = quantity > 0;
+                return (
+                  <div
+                    key={line.movementId}
+                    className={`flex h-full flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-colors ${
+                      active
+                        ? "border-baby-deep bg-chip/45"
+                        : "border-line bg-canvas/55"
+                    }`}
+                  >
+                    <div className="grid gap-1.5">
+                      <p className="font-semibold leading-snug">{line.name}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="badge">{payerLabel(line.payer)}</span>
+                        <span className="hint num">{money(line.unitValue)} / mov.</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-line/70 pt-2.5">
+                      <div className="stepper">
+                        <button
+                          type="button"
+                          disabled={!editable || quantity <= 0}
+                          onClick={() =>
+                            setQty((prev) => ({
+                              ...prev,
+                              [line.movementId]: Math.max(0, quantity - 1),
+                            }))
+                          }
+                          aria-label={`Menos ${line.name}`}
+                        >
+                          −
+                        </button>
+                        <NumericInput
+                          className="num"
+                          allowDecimals={false}
+                          aria-label={`Quantidade de ${line.name}`}
+                          value={String(quantity)}
+                          disabled={!editable}
+                          onValueChange={(input) => {
+                            const next = Math.max(
+                              0,
+                              Math.floor(Number(input.replace(/\D/g, "")) || 0),
+                            );
+                            setQty((prev) => ({ ...prev, [line.movementId]: next }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={!editable}
+                          onClick={() =>
+                            setQty((prev) => ({ ...prev, [line.movementId]: quantity + 1 }))
+                          }
+                          aria-label={`Mais ${line.name}`}
+                        >
+                          +
+                        </button>
+                      </div>
+                      <p
+                        className={`num text-right text-sm font-semibold ${
+                          active ? "text-ink" : "text-muted"
+                        }`}
+                      >
+                        {money(quantity * line.unitValue)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="stepper">
-                    <button
-                      type="button"
-                      disabled={!editable || quantity <= 0}
-                      onClick={() =>
-                        setQty((prev) => ({
-                          ...prev,
-                          [line.movementId]: Math.max(0, quantity - 1),
-                        }))
-                      }
-                      aria-label={`Menos ${line.name}`}
-                    >
-                      −
-                    </button>
-                    <NumericInput
-                      className="num"
-                      allowDecimals={false}
-                      aria-label={`Quantidade de ${line.name}`}
-                      value={String(quantity)}
-                      disabled={!editable}
-                      onValueChange={(input) => {
-                        const next = Math.max(0, Math.floor(Number(input.replace(/\D/g, "")) || 0));
-                        setQty((prev) => ({ ...prev, [line.movementId]: next }));
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={!editable}
-                      onClick={() =>
-                        setQty((prev) => ({ ...prev, [line.movementId]: quantity + 1 }))
-                      }
-                      aria-label={`Mais ${line.name}`}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <p className="num min-w-28 text-right font-semibold">
-                    {money(quantity * line.unitValue)}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
 
       <section className="card flex flex-wrap items-center justify-between gap-3 p-4">
         <div>

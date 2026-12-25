@@ -32,6 +32,8 @@ export type MeOk = {
   accessEnd: string | null;
   accessDays: string;
   isPrincipal: boolean;
+  accountNumber: string;
+  agentPost: string;
 };
 
 export type MeDenied = {

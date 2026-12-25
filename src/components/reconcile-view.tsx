@@ -35,6 +35,8 @@ export function ReconcileView() {
     me.data?.ok === true && (me.data.role === "admin" || me.data.permissions.includes(permission));
   const canEdit = hasPermission("editReconciliations");
   const canDelete = hasPermission("deleteReconciliations");
+  const canManageDocuments =
+    me.data?.ok === true && (me.data.role === "admin" || me.data.role === "supervisor");
   const readOnly = !canEdit;
   const agents = useQuery({
     queryKey: ["agents"],
@@ -362,36 +364,38 @@ export function ReconcileView() {
             </select>
           </label>
         </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {canEdit && (
-            <button type="button" className="btn btn-ghost" onClick={() => setImportOpen(true)}>
-              <Upload size={16} />
-              Importar (Excel / PDF)
+        {canManageDocuments && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {canEdit && (
+              <button type="button" className="btn btn-ghost" onClick={() => setImportOpen(true)}>
+                <Upload size={16} />
+                Importar (Excel / PDF)
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={rows.length === 0}
+              onClick={() => exportReconciliationsExcel(rows)}
+            >
+              <Download size={16} />
+              Excel (.xlsx)
             </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={rows.length === 0}
-            onClick={() => exportReconciliationsExcel(rows)}
-          >
-            <Download size={16} />
-            Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={rows.length === 0}
-            onClick={() => exportReconciliationsPdf(rows)}
-          >
-            <Download size={16} />
-            PDF (.pdf)
-          </button>
-          <Link to="/workspace" className="btn btn-ghost">
-            <Cloud size={16} />
-            Google Workspace
-          </Link>
-        </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={rows.length === 0}
+              onClick={() => exportReconciliationsPdf(rows)}
+            >
+              <Download size={16} />
+              PDF (.pdf)
+            </button>
+            <Link to="/workspace" className="btn btn-ghost">
+              <Cloud size={16} />
+              Google Workspace
+            </Link>
+          </div>
+        )}
         {list.isError && <p className="mt-3 text-sm">{errorText(list.error)}</p>}
         <ReconciliationTable
           rows={rows}
@@ -402,13 +406,15 @@ export function ReconcileView() {
           deleting={remove.isPending}
         />
       </section>
-      <ImportDialog
-        open={importOpen}
-        mode="reconciliations"
-        busy={importMut.isPending}
-        onClose={() => setImportOpen(false)}
-        onImportRecons={(importedRows) => importMut.mutate({ data: importedRows })}
-      />
+      {canManageDocuments && canEdit && (
+        <ImportDialog
+          open={importOpen}
+          mode="reconciliations"
+          busy={importMut.isPending}
+          onClose={() => setImportOpen(false)}
+          onImportRecons={(importedRows) => importMut.mutate({ data: importedRows })}
+        />
+      )}
     </div>
   );
 }

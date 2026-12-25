@@ -13,6 +13,7 @@ export function ReportsView() {
   const me = useMe();
   const queryClient = useQueryClient();
   const role = me.data?.ok ? me.data.role : "agente";
+  const canManageDocuments = role === "admin" || role === "supervisor";
   const [from, setFrom] = useState(monthStartISO());
   const [to, setTo] = useState(todayISO());
   const [userId, setUserId] = useState("all");
@@ -100,36 +101,40 @@ export function ReportsView() {
         >
           Este mês
         </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => setImportOpen(true)}
-        >
-          <Upload size={16} />
-          Importar (Excel / PDF)
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={!rows.length}
-          onClick={() => exportReportsExcel(rows)}
-        >
-          <Download size={16} />
-          Excel (.xlsx)
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={!rows.length}
-          onClick={() => exportReportsPdf(rows)}
-        >
-          <Download size={16} />
-          PDF (.pdf)
-        </button>
-        <Link to="/workspace" className="btn btn-ghost">
-          <Cloud size={16} />
-          Google Workspace
-        </Link>
+        {canManageDocuments && (
+          <>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload size={16} />
+              Importar (Excel / PDF)
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!rows.length}
+              onClick={() => exportReportsExcel(rows)}
+            >
+              <Download size={16} />
+              Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!rows.length}
+              onClick={() => exportReportsPdf(rows)}
+            >
+              <Download size={16} />
+              PDF (.pdf)
+            </button>
+            <Link to="/workspace" className="btn btn-ghost">
+              <Cloud size={16} />
+              Google Workspace
+            </Link>
+          </>
+        )}
       </div>
       {reports.isError && <p className="card p-4">{errorText(reports.error)}</p>}
       <article className="card p-2 sm:p-4">
@@ -186,13 +191,15 @@ export function ReportsView() {
         )}
       </article>
 
-      <ImportDialog
-        open={importOpen}
-        mode="reports"
-        busy={importMut.isPending}
-        onClose={() => setImportOpen(false)}
-        onImportReports={(importedRows) => importMut.mutate({ data: importedRows })}
-      />
+      {canManageDocuments && (
+        <ImportDialog
+          open={importOpen}
+          mode="reports"
+          busy={importMut.isPending}
+          onClose={() => setImportOpen(false)}
+          onImportReports={(importedRows) => importMut.mutate({ data: importedRows })}
+        />
+      )}
     </div>
   );
 }
