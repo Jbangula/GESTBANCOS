@@ -783,7 +783,7 @@ export const listReports = createServerFn({ method: "POST" })
       .sort((a, b) => {
         const byDate = b.businessDate.localeCompare(a.businessDate);
         if (byDate !== 0) return byDate;
-        const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
+        const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
         if (byName !== 0) return byName;
         const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
         const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;

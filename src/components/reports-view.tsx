@@ -41,7 +41,15 @@ export function ReportsView() {
     onError: (err) => toast.error(errorText(err)),
   });
 
-  const rows = reports.data ?? [];
+  const rows = [...(reports.data ?? [])].sort((a, b) => {
+    const byDate = b.businessDate.localeCompare(a.businessDate);
+    if (byDate !== 0) return byDate;
+    const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
+    if (byName !== 0) return byName;
+    const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
+    const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;
+    return timeB - timeA;
+  });
   const totals = rows.reduce(
     (sum, row) => ({
       movements: sum.movements + row.movements,
@@ -174,10 +182,10 @@ export function ReportsView() {
                     <span className="badge">{row.status === "enviado" ? "Enviado" : "Rascunho"}</span>
                     {row.editable && row.status === "enviado" && <p className="hint">Editável</p>}
                   </td>
-                  <td className="num">{row.movements}</td>
-                  <td className="num font-semibold">{money(row.earnings)}</td>
-                  <td className="num">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
-                  <td className="num">
+                  <td className="num whitespace-nowrap">{row.movements}</td>
+                  <td className="num whitespace-nowrap font-semibold">{money(row.earnings)}</td>
+                  <td className="num whitespace-nowrap">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
+                  <td className="num whitespace-nowrap">
                     {row.photoCount > 0 ? (
                       <span className="inline-flex items-center gap-1 text-baby-deep">
                         <Camera size={14} />
@@ -193,10 +201,10 @@ export function ReportsView() {
               {rows.length > 0 && (
                 <tr className="font-semibold">
                   <td colSpan={role !== "agente" ? 3 : 2}>Totais do período</td>
-                  <td className="num">{totals.movements}</td>
-                  <td className="num">{money(totals.earnings)}</td>
-                  <td className="num">—</td>
-                  <td className="num">{totals.photos}</td>
+                  <td className="num whitespace-nowrap">{totals.movements}</td>
+                  <td className="num whitespace-nowrap">{money(totals.earnings)}</td>
+                  <td className="num whitespace-nowrap">—</td>
+                  <td className="num whitespace-nowrap">{totals.photos}</td>
                   <td />
                 </tr>
               )}

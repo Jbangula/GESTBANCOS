@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { listAgents, listNotifications, listReports } from "@/lib/agente/api";
-import { formatDate, money, monthStartISO, shiftISO, todayISO } from "@/lib/agente/format";
+import { formatDate, formatWhen, money, monthStartISO, shiftISO, todayISO } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { ReportSummary } from "@/lib/agente/types";
 
@@ -266,7 +266,7 @@ export function SummaryTable({ rows, showAgent }: { rows: ReportSummary[]; showA
   const sortedRows = [...rows].sort((a, b) => {
     const byDate = b.businessDate.localeCompare(a.businessDate);
     if (byDate !== 0) return byDate;
-    const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
+    const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
     if (byName !== 0) return byName;
     const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
     const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;
@@ -294,24 +294,25 @@ export function SummaryTable({ rows, showAgent }: { rows: ReportSummary[]; showA
                 <Link to="/relatorios/$reportId" params={{ reportId: row.id }} className="font-semibold">
                   {formatDate(row.businessDate)}
                 </Link>
+                <p className="hint">{formatWhen(row.submittedAt ?? row.updatedAt)}</p>
               </td>
               {showAgent && <td>{row.agentName}</td>}
-              <td className="num">{row.movements}</td>
-              <td className="num font-semibold">{money(row.earnings)}</td>
-              <td className="num">{money(row.bai)}</td>
-              <td className="num">{money(row.ab)}</td>
-              <td className="num">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
+              <td className="num whitespace-nowrap">{row.movements}</td>
+              <td className="num whitespace-nowrap font-semibold">{money(row.earnings)}</td>
+              <td className="num whitespace-nowrap">{money(row.bai)}</td>
+              <td className="num whitespace-nowrap">{money(row.ab)}</td>
+              <td className="num whitespace-nowrap">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
               <td className="max-w-40 truncate">{row.recipientEmail || "—"}</td>
             </tr>
           ))}
           <tr>
             <td className="font-semibold">Total</td>
             {showAgent && <td />}
-            <td className="num font-semibold">{totals.movements}</td>
-            <td className="num font-semibold">{money(totals.earnings)}</td>
-            <td className="num font-semibold">{money(totals.bai)}</td>
-            <td className="num font-semibold">{money(totals.ab)}</td>
-            <td className="num font-semibold">{money(totals.physical)}</td>
+            <td className="num whitespace-nowrap font-semibold">{totals.movements}</td>
+            <td className="num whitespace-nowrap font-semibold">{money(totals.earnings)}</td>
+            <td className="num whitespace-nowrap font-semibold">{money(totals.bai)}</td>
+            <td className="num whitespace-nowrap font-semibold">{money(totals.ab)}</td>
+            <td className="num whitespace-nowrap font-semibold">{money(totals.physical)}</td>
             <td />
           </tr>
         </tbody>
