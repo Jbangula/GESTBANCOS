@@ -753,32 +753,42 @@ export const listReports = createServerFn({ method: "POST" })
       order by lower(u.name) asc, r.business_date desc, r.created_at desc
       limit 1000
     `;
-    return rows.map((row) => {
-      const summary: ReportSummary = {
-        id: row.id,
-        userId: row.user_id,
-        agentName: row.agent_name,
-        businessDate: asText(row.business_date).slice(0, 10),
-        status: row.status,
-        submittedAt: row.submitted_at,
-        updatedAt: row.updated_at,
-        recipientEmail: openSeal(row.recipient_email),
-        physicalValue: row.physical_value == null ? null : num(row.physical_value),
-        movements: num(row.movements),
-        earnings: num(row.earnings),
-        bai: num(row.bai),
-        ab: num(row.ab),
-        misto: num(row.misto),
-        photoCount: num(row.photo_count),
-        editable: false,
-      };
-      summary.editable = canEdit(actor, {
-        user_id: row.user_id,
-        status: row.status,
-        submitted_at: row.submitted_at,
+    return rows
+      .map((row) => {
+        const summary: ReportSummary = {
+          id: row.id,
+          userId: row.user_id,
+          agentName: row.agent_name,
+          businessDate: asText(row.business_date).slice(0, 10),
+          status: row.status,
+          submittedAt: row.submitted_at,
+          updatedAt: row.updated_at,
+          recipientEmail: openSeal(row.recipient_email),
+          physicalValue: row.physical_value == null ? null : num(row.physical_value),
+          movements: num(row.movements),
+          earnings: num(row.earnings),
+          bai: num(row.bai),
+          ab: num(row.ab),
+          misto: num(row.misto),
+          photoCount: num(row.photo_count),
+          editable: false,
+        };
+        summary.editable = canEdit(actor, {
+          user_id: row.user_id,
+          status: row.status,
+          submitted_at: row.submitted_at,
+        });
+        return summary;
+      })
+      .sort((a, b) => {
+        const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
+        if (byName !== 0) return byName;
+        const byDate = b.businessDate.localeCompare(a.businessDate);
+        if (byDate !== 0) return byDate;
+        const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
+        const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;
+        return timeB - timeA;
       });
-      return summary;
-    });
   });
 
 export const getReport = createServerFn({ method: "POST" })
@@ -1052,14 +1062,22 @@ export const saveReport = createServerFn({ method: "POST" })
     if (!existing && requestedOwnerId !== actor.id && actor.role !== "admin") {
       fail("Só um administrador pode criar relatórios em nome de outro utilizador.");
     }
-    const owner = await sql<{ id: string }>`
-      select user_id as id
-      from profiles
-      where user_id = ${requestedOwnerId} and company_id = ${actor.companyId}
+    const owner = await sql<{ id: string; name: string }>`
+      select p.user_id as id, u.name
+      from profiles p
+      join "user" u on u.id = p.user_id
+      where p.user_id = ${requestedOwnerId} and p.company_id = ${actor.companyId}
       limit 1
     `;
     if (!owner.length) fail("Agente não encontrado.");
     const ownerId = existing?.user_id ?? requestedOwnerId;
+    let ownerName = owner[0].name;
+    if (existing && existing.user_id !== owner[0].id) {
+      const existingOwner = await sql<{ name: string }>`
+        select name from "user" where id = ${existing.user_id} limit 1
+      `;
+      ownerName = existingOwner[0]?.name ?? ownerName;
+    }
     const catalog = await sql<{
       id: string;
       name: string;
@@ -1171,6 +1189,19 @@ export const saveReport = createServerFn({ method: "POST" })
           )
         `;
       }
+    }
+    if (data.submit && existing?.status !== "enviado") {
+      const movements = nextLines.reduce((sum, line) => sum + line.quantity, 0);
+      const earnings = nextLines.reduce((sum, line) => sum + line.quantity * line.unit, 0);
+      await notifyReportSubmitted(sql, {
+        companyId: actor.companyId,
+        actorId: actor.id,
+        agentId: ownerId,
+        agentName: ownerName,
+        businessDate: data.businessDate,
+        movements,
+        earnings,
+      });
     }
     return { id: reportId, status };
   });
@@ -1436,6 +1467,44 @@ async function notifyNegativeBalance(
       ) values (
         ${randomBytes(16).toString("hex")}, ${input.companyId}, ${recipientId},
         'saldo_negativo', ${title}, ${message}, ${input.businessDate}, ${input.agentId}, ${input.difference}
+      )
+    `;
+  }
+}
+
+async function notifyReportSubmitted(
+  sql: Sql,
+  input: {
+    companyId: string;
+    actorId: string;
+    agentId: string;
+    agentName: string;
+    businessDate: string;
+    movements: number;
+    earnings: number;
+  },
+) {
+  const admins = await sql<{ user_id: string }>`
+    select user_id from profiles
+    where company_id = ${input.companyId} and role = 'admin'
+  `;
+  const recipients = admins
+    .map((admin) => admin.user_id)
+    .filter((id) => id !== input.actorId);
+  if (recipients.length === 0) return;
+  const formattedEarnings = new Intl.NumberFormat("pt-AO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(input.earnings);
+  const title = `Novo relatório: ${input.agentName}`;
+  const message = `${input.agentName} enviou o relatório de ${input.businessDate} (${input.movements} mov. · ${formattedEarnings} Kz).`;
+  for (const recipientId of recipients) {
+    await sql`
+      insert into notifications (
+        id, company_id, user_id, kind, title, message, related_date, related_agent_id, difference
+      ) values (
+        ${randomBytes(16).toString("hex")}, ${input.companyId}, ${recipientId},
+        'geral', ${title}, ${message}, ${input.businessDate}, ${input.agentId}, null
       )
     `;
   }

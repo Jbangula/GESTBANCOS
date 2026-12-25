@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bell, CheckCheck } from "lucide-react";
+import { AlertTriangle, Bell, CheckCheck, FileText } from "lucide-react";
 import {
   listNotifications,
   markAllNotificationsRead,
@@ -73,41 +73,52 @@ export function NotificationsBell({ enabled = true }: { enabled?: boolean }) {
                 <p className="hint py-4 text-center">Sem notificações.</p>
               ) : (
                 <ul className="grid gap-2">
-                  {items.map((item) => (
-                    <li
-                      key={item.id}
-                      className={`rounded-xl border p-3 text-sm ${
-                        item.readAt ? "border-line bg-surface" : "border-red-300 bg-red-50/70"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="flex items-center gap-1.5 font-semibold text-red-800">
-                          {item.kind === "saldo_negativo" && <AlertTriangle size={14} />}
-                          {item.title}
-                        </p>
-                        {!item.readAt && (
-                          <button
-                            type="button"
-                            className="shrink-0 text-xs font-semibold text-baby-deep hover:underline"
-                            onClick={() => markOne.mutate(item.id)}
+                  {items.map((item) => {
+                    const isAlert = item.kind === "saldo_negativo";
+                    return (
+                      <li
+                        key={item.id}
+                        className={`rounded-xl border p-3 text-sm ${
+                          item.readAt
+                            ? "border-line bg-surface"
+                            : isAlert
+                              ? "border-red-300 bg-red-50/70"
+                              : "border-baby-deep bg-chip/45"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p
+                            className={`flex items-center gap-1.5 font-semibold ${
+                              isAlert ? "text-red-800" : "text-ink"
+                            }`}
                           >
-                            Lida
-                          </button>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs text-ink/85">{item.message}</p>
-                      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
-                        <span>{formatWhen(item.createdAt)}</span>
-                        <Link
-                          to="/reconciliacao"
-                          className="font-semibold text-baby-deep hover:underline"
-                          onClick={() => setOpen(false)}
-                        >
-                          Ver reconciliação
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
+                            {isAlert ? <AlertTriangle size={14} /> : <FileText size={14} className="text-baby-deep" />}
+                            {item.title}
+                          </p>
+                          {!item.readAt && (
+                            <button
+                              type="button"
+                              className="shrink-0 text-xs font-semibold text-baby-deep hover:underline"
+                              onClick={() => markOne.mutate(item.id)}
+                            >
+                              Lida
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-ink/85">{item.message}</p>
+                        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
+                          <span>{formatWhen(item.createdAt)}</span>
+                          <Link
+                            to={isAlert ? "/reconciliacao" : "/relatorios"}
+                            className="font-semibold text-baby-deep hover:underline"
+                            onClick={() => setOpen(false)}
+                          >
+                            {isAlert ? "Ver reconciliação" : "Ver relatórios"}
+                          </Link>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>

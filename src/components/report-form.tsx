@@ -108,6 +108,7 @@ export function ReportForm({
       setPendingPhotos([]);
       await queryClient.invalidateQueries({ queryKey: ["reports"] });
       if (submit) {
+        await queryClient.invalidateQueries({ queryKey: ["notifications"] });
         setSentTo(recipientEmail.trim());
         toast.success("Relatório enviado.");
       } else {
