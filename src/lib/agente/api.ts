@@ -750,7 +750,7 @@ export const listReports = createServerFn({ method: "POST" })
         and (${scope}::text = 'all' or r.user_id = ${scope})
       group by r.id, r.user_id, u.name, r.business_date, r.status, r.submitted_at,
                r.updated_at, r.recipient_email, r.physical_value, r.created_at
-      order by lower(u.name) asc, r.business_date desc, r.created_at desc
+      order by r.business_date desc, lower(u.name) asc, r.created_at desc
       limit 1000
     `;
     return rows
@@ -781,10 +781,10 @@ export const listReports = createServerFn({ method: "POST" })
         return summary;
       })
       .sort((a, b) => {
-        const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
-        if (byName !== 0) return byName;
         const byDate = b.businessDate.localeCompare(a.businessDate);
         if (byDate !== 0) return byDate;
+        const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
+        if (byName !== 0) return byName;
         const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
         const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;
         return timeB - timeA;

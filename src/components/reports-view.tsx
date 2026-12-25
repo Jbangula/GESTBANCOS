@@ -42,6 +42,14 @@ export function ReportsView() {
   });
 
   const rows = reports.data ?? [];
+  const totals = rows.reduce(
+    (sum, row) => ({
+      movements: sum.movements + row.movements,
+      earnings: sum.earnings + row.earnings,
+      photos: sum.photos + row.photoCount,
+    }),
+    { movements: 0, earnings: 0, photos: 0 },
+  );
 
   return (
     <div className="grid gap-5">
@@ -57,139 +65,152 @@ export function ReportsView() {
           Novo relatório
         </Link>
       </header>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label>
-          <span className="label">De</span>
-          <input className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-        </label>
-        <label>
-          <span className="label">Até</span>
-          <input className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-        </label>
-        {role !== "agente" && (
+      <section className="card p-4">
+        <div className="grid gap-3 sm:grid-cols-3">
           <label>
-            <span className="label">Agente</span>
-            <select className="select" value={userId} onChange={(event) => setUserId(event.target.value)}>
-              <option value="all">Todos</option>
-              {(agents.data ?? []).map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name}
-                </option>
-              ))}
-            </select>
+            <span className="label">De</span>
+            <input className="field" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
           </label>
-        )}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => {
-            setFrom(shiftISO(-6));
-            setTo(todayISO());
-          }}
-        >
-          7 dias
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={() => {
-            setFrom(monthStartISO());
-            setTo(todayISO());
-          }}
-        >
-          Este mês
-        </button>
-        {canManageDocuments && (
-          <>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload size={16} />
-              Importar (Excel / PDF)
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={!rows.length}
-              onClick={() => exportReportsExcel(rows)}
-            >
-              <Download size={16} />
-              Excel (.xlsx)
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={!rows.length}
-              onClick={() => exportReportsPdf(rows)}
-            >
-              <Download size={16} />
-              PDF (.pdf)
-            </button>
-            <Link to="/workspace" className="btn btn-ghost">
-              <Cloud size={16} />
-              Google Workspace
-            </Link>
-          </>
-        )}
-      </div>
-      {reports.isError && <p className="card p-4">{errorText(reports.error)}</p>}
-      <article className="card p-2 sm:p-4">
-        {rows.length === 0 ? (
-          <p className="hint p-3">Nenhum relatório neste período.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  {role !== "agente" && <th>Agente</th>}
-                  <th>Estado</th>
-                  <th>Mov.</th>
-                  <th>Rendimento</th>
-                  <th>Valor físico</th>
-                  <th>Fotos</th>
-                  <th>Receptor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="num whitespace-nowrap">
-                      <Link to="/relatorios/$reportId" params={{ reportId: row.id }} className="font-semibold">
-                        {formatDate(row.businessDate)}
-                      </Link>
-                      <p className="hint">{formatWhen(row.submittedAt ?? row.updatedAt)}</p>
-                    </td>
-                    {role !== "agente" && <td>{row.agentName}</td>}
-                    <td>
-                      <span className="badge">{row.status === "enviado" ? "Enviado" : "Rascunho"}</span>
-                      {row.editable && row.status === "enviado" && <p className="hint">Editável</p>}
-                    </td>
-                    <td className="num">{row.movements}</td>
-                    <td className="num font-semibold">{money(row.earnings)}</td>
-                    <td className="num">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
-                    <td className="num">
-                      {row.photoCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-baby-deep">
-                          <Camera size={14} />
-                          {row.photoCount}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="max-w-36 truncate">{row.recipientEmail || "—"}</td>
-                  </tr>
+          <label>
+            <span className="label">Até</span>
+            <input className="field" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
+          {role !== "agente" && (
+            <label>
+              <span className="label">Agente</span>
+              <select className="select" value={userId} onChange={(event) => setUserId(event.target.value)}>
+                <option value="all">Todos</option>
+                {(agents.data ?? []).map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </article>
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              setFrom(shiftISO(-6));
+              setTo(todayISO());
+            }}
+          >
+            7 dias
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              setFrom(monthStartISO());
+              setTo(todayISO());
+            }}
+          >
+            Este mês
+          </button>
+          {canManageDocuments && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload size={16} />
+                Importar (Excel / PDF)
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={!rows.length}
+                onClick={() => exportReportsExcel(rows)}
+              >
+                <Download size={16} />
+                Excel (.xlsx)
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={!rows.length}
+                onClick={() => exportReportsPdf(rows)}
+              >
+                <Download size={16} />
+                PDF (.pdf)
+              </button>
+              <Link to="/workspace" className="btn btn-ghost">
+                <Cloud size={16} />
+                Google Workspace
+              </Link>
+            </>
+          )}
+        </div>
+        {reports.isError && <p className="mt-3 text-sm">{errorText(reports.error)}</p>}
+        <div className="table-wrap mt-4">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Data</th>
+                {role !== "agente" && <th>Agente</th>}
+                <th>Estado</th>
+                <th>Mov.</th>
+                <th>Rendimento</th>
+                <th>Valor físico</th>
+                <th>Fotos</th>
+                <th>Receptor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td className="num whitespace-nowrap">
+                    <Link to="/relatorios/$reportId" params={{ reportId: row.id }} className="font-semibold">
+                      {formatDate(row.businessDate)}
+                    </Link>
+                    <p className="hint">{formatWhen(row.submittedAt ?? row.updatedAt)}</p>
+                  </td>
+                  {role !== "agente" && <td>{row.agentName}</td>}
+                  <td>
+                    <span className="badge">{row.status === "enviado" ? "Enviado" : "Rascunho"}</span>
+                    {row.editable && row.status === "enviado" && <p className="hint">Editável</p>}
+                  </td>
+                  <td className="num">{row.movements}</td>
+                  <td className="num font-semibold">{money(row.earnings)}</td>
+                  <td className="num">{row.physicalValue == null ? "—" : money(row.physicalValue)}</td>
+                  <td className="num">
+                    {row.photoCount > 0 ? (
+                      <span className="inline-flex items-center gap-1 text-baby-deep">
+                        <Camera size={14} />
+                        {row.photoCount}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td className="max-w-36 truncate">{row.recipientEmail || "—"}</td>
+                </tr>
+              ))}
+              {rows.length > 0 && (
+                <tr className="font-semibold">
+                  <td colSpan={role !== "agente" ? 3 : 2}>Totais do período</td>
+                  <td className="num">{totals.movements}</td>
+                  <td className="num">{money(totals.earnings)}</td>
+                  <td className="num">—</td>
+                  <td className="num">{totals.photos}</td>
+                  <td />
+                </tr>
+              )}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={role !== "agente" ? 8 : 7} className="hint">
+                    Nenhum relatório neste período.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {canManageDocuments && (
         <ImportDialog
