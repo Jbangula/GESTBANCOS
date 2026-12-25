@@ -263,6 +263,15 @@ export function SummaryTable({ rows, showAgent }: { rows: ReportSummary[]; showA
     return <p className="hint">Nenhum relatório enviado neste filtro.</p>;
   }
   const totals = summarize(rows);
+  const sortedRows = [...rows].sort((a, b) => {
+    const byDate = b.businessDate.localeCompare(a.businessDate);
+    if (byDate !== 0) return byDate;
+    const byName = a.agentName.localeCompare(b.agentName, "pt", { sensitivity: "base" });
+    if (byName !== 0) return byName;
+    const timeA = new Date(a.submittedAt ?? a.updatedAt).getTime() || 0;
+    const timeB = new Date(b.submittedAt ?? b.updatedAt).getTime() || 0;
+    return timeB - timeA;
+  });
   return (
     <div className="table-wrap">
       <table className="data">
@@ -279,7 +288,7 @@ export function SummaryTable({ rows, showAgent }: { rows: ReportSummary[]; showA
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {sortedRows.map((row) => (
             <tr key={row.id}>
               <td className="num whitespace-nowrap">
                 <Link to="/relatorios/$reportId" params={{ reportId: row.id }} className="font-semibold">
