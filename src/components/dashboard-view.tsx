@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { listAgents, listReports } from "@/lib/agente/api";
+import { AlertTriangle } from "lucide-react";
+import { listAgents, listNotifications, listReports } from "@/lib/agente/api";
 import { formatDate, money, monthStartISO, shiftISO, todayISO } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
 import type { ReportSummary } from "@/lib/agente/types";
@@ -51,6 +52,15 @@ export function DashboardView() {
     refetchInterval: 8000,
     enabled: me.data?.ok === true && validRange,
   });
+  const notifications = useQuery({
+    queryKey: ["notifications"],
+    queryFn: () => listNotifications(),
+    enabled: me.data?.ok === true,
+    refetchInterval: 15_000,
+  });
+  const unreadNegative = (notifications.data ?? []).filter(
+    (item) => !item.readAt && item.kind === "saldo_negativo",
+  );
 
   const rows = reports.data ?? EMPTY_ROWS;
   const totals = useMemo(() => summarize(rows), [rows]);
@@ -82,6 +92,23 @@ export function DashboardView() {
         <div className="card border-baby bg-baby/30 p-4">
           <p className="font-semibold">Altere a palavra-passe mestre antes de partilhar o link.</p>
           <p className="hint">Enquanto estiver a inicial, aparece na página de entrada. Faça-o em Definições.</p>
+        </div>
+      )}
+
+      {unreadNegative.length > 0 && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 border-red-300 bg-red-50/80 p-4 text-red-900">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 shrink-0 text-red-700" size={18} />
+            <div>
+              <p className="font-semibold">
+                {unreadNegative.length} alerta(s) de saldo negativo por ler
+              </p>
+              <p className="text-sm">{unreadNegative[0].message}</p>
+            </div>
+          </div>
+          <Link to="/reconciliacao" className="btn btn-ghost border-red-300 text-red-900">
+            Ver reconciliação
+          </Link>
         </div>
       )}
 

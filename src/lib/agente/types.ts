@@ -64,6 +64,21 @@ export type ReportLine = {
   active: boolean;
 };
 
+export type ReportPhoto = {
+  id: string;
+  fileName: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  sizeBytes: number;
+  dataUrl: string;
+  createdAt: string;
+};
+
+export type ReportPhotoInput = {
+  fileName: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  dataUrl: string;
+};
+
 export type ReportDetail = {
   id: string;
   userId: string;
@@ -78,6 +93,7 @@ export type ReportDetail = {
   editable: boolean;
   editUntil: string | null;
   lines: ReportLine[];
+  photos: ReportPhoto[];
   companyName: string;
 };
 
@@ -96,6 +112,7 @@ export type ReportSummary = {
   bai: number;
   ab: number;
   misto: number;
+  photoCount: number;
   editable: boolean;
 };
 
@@ -144,3 +161,39 @@ export type AgentOption = {
   role: Role;
   saldoInicial: number;
 };
+
+export type AppNotification = {
+  id: string;
+  kind: "saldo_negativo" | "geral";
+  title: string;
+  message: string;
+  relatedDate: string | null;
+  relatedAgentId: string | null;
+  difference: number | null;
+  readAt: string | null;
+  createdAt: string;
+};
+
+export type ImportedReportRow = {
+  businessDate: string;
+  agentIdentifier?: string;
+  status?: "rascunho" | "enviado";
+  recipientEmail?: string;
+  physicalValue?: number | null;
+  note?: string;
+  movementName?: string;
+  quantity?: number;
+  earnings?: number;
+};
+
+export type ImportedReconRow = {
+  businessDate: string;
+  agentIdentifier?: string;
+  valorInicial: number;
+  valorEmMao: number;
+  valorEmConta: number;
+  saidaJustificada?: number;
+  justificacaoSaida?: string;
+  note?: string;
+};
+

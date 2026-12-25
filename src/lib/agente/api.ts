@@ -7,6 +7,9 @@ import { AGENT_ACCOUNT_DELETION_MESSAGE, canDeleteOwnAccount } from "./account-d
 import { reconciliationDifference } from "./reconciliation-balance";
 import type {
   AgentOption,
+  AppNotification,
+  ImportedReconRow,
+  ImportedReportRow,
   Me,
   Movement,
   Payer,
@@ -14,6 +17,8 @@ import type {
   Reconciliation,
   ReportDetail,
   ReportLine,
+  ReportPhoto,
+  ReportPhotoInput,
   ReportSummary,
   Role,
   TeamMember,
@@ -726,6 +731,7 @@ export const listReports = createServerFn({ method: "POST" })
       bai: string | null;
       ab: string | null;
       misto: string | null;
+      photo_count: number;
     }>`
       select r.id, r.user_id, u.name as agent_name, r.business_date::text as business_date,
              r.status, r.submitted_at, r.updated_at, r.recipient_email, r.physical_value,
@@ -733,7 +739,8 @@ export const listReports = createServerFn({ method: "POST" })
              coalesce(sum(l.quantity * l.unit_value_snapshot), 0) as earnings,
              coalesce(sum(case when l.payer_snapshot = 'BAI' then l.quantity * l.unit_value_snapshot else 0 end), 0) as bai,
              coalesce(sum(case when l.payer_snapshot = 'AB' then l.quantity * l.unit_value_snapshot else 0 end), 0) as ab,
-             coalesce(sum(case when l.payer_snapshot = 'MISTO' then l.quantity * l.unit_value_snapshot else 0 end), 0) as misto
+             coalesce(sum(case when l.payer_snapshot = 'MISTO' then l.quantity * l.unit_value_snapshot else 0 end), 0) as misto,
+             (select count(*)::int from report_photos rp where rp.report_id = r.id and rp.company_id = r.company_id) as photo_count
       from reports r
       join "user" u on u.id = r.user_id
       left join report_lines l on l.report_id = r.id and l.company_id = r.company_id
@@ -762,6 +769,7 @@ export const listReports = createServerFn({ method: "POST" })
         bai: num(row.bai),
         ab: num(row.ab),
         misto: num(row.misto),
+        photoCount: num(row.photo_count),
         editable: false,
       };
       summary.editable = canEdit(actor, {
@@ -856,6 +864,27 @@ export const getReport = createServerFn({ method: "POST" })
           : report.submitted_at
             ? new Date(new Date(report.submitted_at).getTime() + EDIT_WINDOW_MS).toISOString()
             : null;
+    const photoRows = await sql<{
+      id: string;
+      file_name: string;
+      mime_type: "image/jpeg" | "image/png" | "image/webp";
+      size_bytes: number;
+      data_url: string;
+      created_at: string;
+    }>`
+      select id, file_name, mime_type, size_bytes, data_url, created_at
+      from report_photos
+      where report_id = ${id} and company_id = ${actor.companyId}
+      order by created_at asc
+    `;
+    const photos: ReportPhoto[] = photoRows.map((p) => ({
+      id: p.id,
+      fileName: p.file_name,
+      mimeType: p.mime_type,
+      sizeBytes: num(p.size_bytes),
+      dataUrl: p.data_url,
+      createdAt: p.created_at,
+    }));
     return {
       id: report.id,
       userId: report.user_id,
@@ -870,6 +899,7 @@ export const getReport = createServerFn({ method: "POST" })
       editable,
       editUntil,
       lines: merged,
+      photos,
       companyName: await companyName(sql, actor.companyId),
     };
   });
@@ -912,7 +942,39 @@ type SaveReportInput = {
   note: string;
   lines: { movementId: string; quantity: number }[];
   submit: boolean;
+  photos?: ReportPhotoInput[];
 };
+
+const ALLOWED_PHOTO_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const MAX_PHOTOS_PER_REPORT = 5;
+
+function validatePhoto(photo: ReportPhotoInput) {
+  const mimeType = String(photo.mimeType ?? "").toLowerCase();
+  if (!ALLOWED_PHOTO_MIMES.has(mimeType)) {
+    fail("Formato de imagem não suportado. Use JPG, PNG ou WebP.");
+  }
+  const dataUrl = String(photo.dataUrl ?? "");
+  const expectedPrefix = `data:${mimeType};base64,`;
+  if (!dataUrl.startsWith(expectedPrefix)) {
+    fail("Dados de imagem inválidos.");
+  }
+  const b64 = dataUrl.slice(expectedPrefix.length);
+  const sizeBytes = Math.floor((b64.length * 3) / 4);
+  if (sizeBytes <= 0 || sizeBytes > MAX_PHOTO_BYTES) {
+    fail("Cada foto deve ter no máximo 2 MB.");
+  }
+  const fileName = String(photo.fileName ?? "foto")
+    .replace(/[\r\n]/g, "")
+    .trim()
+    .slice(0, 120) || "foto";
+  return {
+    fileName,
+    mimeType: mimeType as "image/jpeg" | "image/png" | "image/webp",
+    sizeBytes,
+    dataUrl,
+  };
+}
 
 export const saveReport = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -944,6 +1006,11 @@ export const saveReport = createServerFn({ method: "POST" })
     for (const line of lines) {
       if (line.quantity < 0 || line.quantity > 100000) fail("Quantidade inválida.");
     }
+    const rawPhotos = Array.isArray(input.photos) ? input.photos : [];
+    if (rawPhotos.length > MAX_PHOTOS_PER_REPORT) {
+      fail(`Pode anexar no máximo ${MAX_PHOTOS_PER_REPORT} fotos por relatório.`);
+    }
+    const photos = rawPhotos.map(validatePhoto);
     return {
       id: input.id?.trim() || undefined,
       userId: input.userId?.trim() || undefined,
@@ -953,6 +1020,7 @@ export const saveReport = createServerFn({ method: "POST" })
       note: (input.note ?? "").trim().slice(0, 2000),
       lines,
       submit: input.submit === true,
+      photos,
     };
   })
   .handler(async ({ context, data }) => {
@@ -1084,7 +1152,105 @@ export const saveReport = createServerFn({ method: "POST" })
         )
       `;
     }
+    if (data.photos.length > 0) {
+      const countRows = await sql<{ count: number }>`
+        select count(*)::int as count from report_photos
+        where report_id = ${reportId} and company_id = ${actor.companyId}
+      `;
+      const existingCount = num(countRows[0]?.count);
+      if (existingCount + data.photos.length > MAX_PHOTOS_PER_REPORT) {
+        fail(`Limite de ${MAX_PHOTOS_PER_REPORT} fotos por relatório excedido.`);
+      }
+      for (const photo of data.photos) {
+        await sql`
+          insert into report_photos (
+            id, company_id, report_id, file_name, mime_type, size_bytes, data_url, created_by
+          ) values (
+            ${randomBytes(16).toString("hex")}, ${actor.companyId}, ${reportId},
+            ${photo.fileName}, ${photo.mimeType}, ${photo.sizeBytes}, ${photo.dataUrl}, ${actor.id}
+          )
+        `;
+      }
+    }
     return { id: reportId, status };
+  });
+
+export const saveReportPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { reportId: string; photo: ReportPhotoInput }) => ({
+    reportId: String(input.reportId ?? "").trim(),
+    photo: validatePhoto(input.photo),
+  }))
+  .handler(async ({ context, data }): Promise<ReportPhoto> => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const found = await sql<{
+      id: string;
+      user_id: string;
+      status: "rascunho" | "enviado";
+      submitted_at: string | null;
+    }>`
+      select id, user_id, status, submitted_at from reports
+      where id = ${data.reportId} and company_id = ${actor.companyId}
+      limit 1
+    `;
+    const report = found[0];
+    if (!report) fail("Relatório não encontrado.");
+    if (!canEdit(actor, report)) fail("Não pode adicionar fotos a este relatório.");
+    const countRows = await sql<{ count: number }>`
+      select count(*)::int as count from report_photos
+      where report_id = ${report.id} and company_id = ${actor.companyId}
+    `;
+    if (num(countRows[0]?.count) >= MAX_PHOTOS_PER_REPORT) {
+      fail(`Limite de ${MAX_PHOTOS_PER_REPORT} fotos por relatório atingido.`);
+    }
+    const id = randomBytes(16).toString("hex");
+    const createdAt = new Date().toISOString();
+    await sql`
+      insert into report_photos (
+        id, company_id, report_id, file_name, mime_type, size_bytes, data_url, created_by
+      ) values (
+        ${id}, ${actor.companyId}, ${report.id},
+        ${data.photo.fileName}, ${data.photo.mimeType}, ${data.photo.sizeBytes}, ${data.photo.dataUrl}, ${actor.id}
+      )
+    `;
+    return {
+      id,
+      fileName: data.photo.fileName,
+      mimeType: data.photo.mimeType,
+      sizeBytes: data.photo.sizeBytes,
+      dataUrl: data.photo.dataUrl,
+      createdAt,
+    };
+  });
+
+export const deleteReportPhoto = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { reportId: string; photoId: string }) => ({
+    reportId: String(input.reportId ?? "").trim(),
+    photoId: String(input.photoId ?? "").trim(),
+  }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const found = await sql<{
+      id: string;
+      user_id: string;
+      status: "rascunho" | "enviado";
+      submitted_at: string | null;
+    }>`
+      select id, user_id, status, submitted_at from reports
+      where id = ${data.reportId} and company_id = ${actor.companyId}
+      limit 1
+    `;
+    const report = found[0];
+    if (!report) fail("Relatório não encontrado.");
+    if (!canEdit(actor, report)) fail("Não pode remover fotos deste relatório.");
+    await sql`
+      delete from report_photos
+      where id = ${data.photoId} and report_id = ${report.id} and company_id = ${actor.companyId}
+    `;
+    return { ok: true as const };
   });
 
 export const deleteReport = createServerFn({ method: "POST" })
@@ -1183,8 +1349,12 @@ export const saveReconciliation = createServerFn({ method: "POST" })
     const actor = await requireActor(context.userId);
     assertPermission(actor, "editReconciliations");
     const sql = await getSql();
-    const target = await sql<{ id: string }>`
-      select user_id as id from profiles where user_id = ${data.userId} and company_id = ${actor.companyId} limit 1
+    const target = await sql<{ id: string; name: string }>`
+      select p.user_id as id, u.name
+      from profiles p
+      join "user" u on u.id = p.user_id
+      where p.user_id = ${data.userId} and p.company_id = ${actor.companyId}
+      limit 1
     `;
     if (!target.length) fail("Utilizador não encontrado.");
     const note = seal(data.note);
@@ -1194,6 +1364,7 @@ export const saveReconciliation = createServerFn({ method: "POST" })
       where company_id = ${actor.companyId} and user_id = ${data.userId} and business_date = ${data.businessDate}
       limit 1
     `;
+    let savedId: string;
     if (existing[0]) {
       await sql`
         update reconciliations set
@@ -1207,20 +1378,319 @@ export const saveReconciliation = createServerFn({ method: "POST" })
           updated_at = now()
         where id = ${existing[0].id} and company_id = ${actor.companyId}
       `;
-      return { id: existing[0].id };
+      savedId = existing[0].id;
+    } else {
+      savedId = randomBytes(16).toString("hex");
+      await sql`
+        insert into reconciliations (
+          id, company_id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
+          justified_exit, justified_exit_note, note, created_by
+        ) values (
+          ${savedId}, ${actor.companyId}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
+          ${data.valorEmMao}, ${data.valorEmConta}, ${data.saidaJustificada},
+          ${justification}, ${note}, ${actor.id}
+        )
+      `;
     }
-    const id = randomBytes(16).toString("hex");
+    const finalValue = money2(data.valorEmMao + data.valorEmConta - data.saidaJustificada);
+    const difference = reconciliationDifference(data.valorInicial, finalValue);
+    let negativeBalanceNotified = false;
+    if (difference < 0) {
+      await notifyNegativeBalance(sql, {
+        companyId: actor.companyId,
+        agentId: target[0].id,
+        agentName: target[0].name,
+        businessDate: data.businessDate,
+        difference,
+      });
+      negativeBalanceNotified = true;
+    }
+    return { id: savedId, difference, negativeBalanceNotified };
+  });
+
+async function notifyNegativeBalance(
+  sql: Sql,
+  input: {
+    companyId: string;
+    agentId: string;
+    agentName: string;
+    businessDate: string;
+    difference: number;
+  },
+) {
+  const managers = await sql<{ user_id: string }>`
+    select user_id from profiles
+    where company_id = ${input.companyId} and role in ('admin', 'supervisor')
+  `;
+  const recipients = new Set<string>([input.agentId, ...managers.map((m) => m.user_id)]);
+  const formattedDiff = new Intl.NumberFormat("pt-AO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(input.difference);
+  const title = `Saldo negativo: ${formattedDiff} Kz`;
+  const message = `${input.agentName} registou saldo negativo de ${formattedDiff} Kz na reconciliação de ${input.businessDate}.`;
+  for (const recipientId of recipients) {
     await sql`
-      insert into reconciliations (
-        id, company_id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
-        justified_exit, justified_exit_note, note, created_by
+      insert into notifications (
+        id, company_id, user_id, kind, title, message, related_date, related_agent_id, difference
       ) values (
-        ${id}, ${actor.companyId}, ${data.userId}, ${data.businessDate}, ${data.valorInicial},
-        ${data.valorEmMao}, ${data.valorEmConta}, ${data.saidaJustificada},
-        ${justification}, ${note}, ${actor.id}
+        ${randomBytes(16).toString("hex")}, ${input.companyId}, ${recipientId},
+        'saldo_negativo', ${title}, ${message}, ${input.businessDate}, ${input.agentId}, ${input.difference}
       )
     `;
-    return { id };
+  }
+}
+
+export const listNotifications = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AppNotification[]> => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      kind: "saldo_negativo" | "geral";
+      title: string;
+      message: string;
+      related_date: string | null;
+      related_agent_id: string | null;
+      difference: string | null;
+      read_at: string | null;
+      created_at: string;
+    }>`
+      select id, kind, title, message, related_date::text as related_date,
+             related_agent_id, difference, read_at, created_at
+      from notifications
+      where company_id = ${actor.companyId} and user_id = ${actor.id}
+      order by created_at desc
+      limit 50
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      message: row.message,
+      relatedDate: row.related_date ? asText(row.related_date).slice(0, 10) : null,
+      relatedAgentId: row.related_agent_id,
+      difference: row.difference == null ? null : num(row.difference),
+      readAt: row.read_at,
+      createdAt: row.created_at,
+    }));
+  });
+
+export const markNotificationRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => String(id ?? "").trim())
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    await sql`
+      update notifications set read_at = now()
+      where id = ${id} and company_id = ${actor.companyId} and user_id = ${actor.id} and read_at is null
+    `;
+    return { ok: true as const };
+  });
+
+export const markAllNotificationsRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    await sql`
+      update notifications set read_at = now()
+      where company_id = ${actor.companyId} and user_id = ${actor.id} and read_at is null
+    `;
+    return { ok: true as const };
+  });
+
+export const importReports = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((rows: ImportedReportRow[]) => {
+    if (!Array.isArray(rows) || rows.length === 0) fail("Nenhum relatório para importar.");
+    if (rows.length > 500) fail("Pode importar no máximo 500 linhas de cada vez.");
+    return rows.map((row) => {
+      if (!isDate(String(row.businessDate ?? ""))) {
+        fail(`Data inválida encontrada: ${row.businessDate || "(vazia)"}. Use AAAA-MM-DD.`);
+      }
+      const physical =
+        row.physicalValue == null || !Number.isFinite(Number(row.physicalValue))
+          ? null
+          : cleanMoney(Number(row.physicalValue), "Valor físico");
+      const qty =
+        row.quantity == null || !Number.isFinite(Number(row.quantity))
+          ? null
+          : Math.max(0, Math.min(100000, Math.floor(Number(row.quantity))));
+      const status = row.status === "enviado" ? "enviado" : "rascunho";
+      const email = String(row.recipientEmail ?? "").trim().toLowerCase();
+      return {
+        businessDate: String(row.businessDate),
+        agentIdentifier: String(row.agentIdentifier ?? "").trim().toLowerCase(),
+        status: status as "rascunho" | "enviado",
+        recipientEmail: email && isEmail(email) ? email : "",
+        physicalValue: physical,
+        note: String(row.note ?? "").trim().slice(0, 2000),
+        movementName: String(row.movementName ?? "").trim().toLowerCase(),
+        quantity: qty,
+        earnings:
+          row.earnings == null || !Number.isFinite(Number(row.earnings))
+            ? null
+            : cleanMoney(Number(row.earnings), "Rendimento"),
+      };
+    });
+  })
+  .handler(async ({ context, data: rows }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const companyUsers = await sql<{ id: string; name: string; email: string; username: string | null }>`
+      select u.id, u.name, u.email, p.username
+      from profiles p
+      join "user" u on u.id = p.user_id
+      where p.company_id = ${actor.companyId}
+    `;
+    const movements = await sql<{ id: string; name: string; payer: Payer; unit_value: string }>`
+      select id, name, payer, unit_value
+      from movements
+      where company_id = ${actor.companyId} and active = true
+      order by sort_order
+    `;
+    const findUser = (identifier: string) => {
+      if (actor.role === "agente" || !identifier) return actor.id;
+      const match = companyUsers.find(
+        (u) =>
+          u.name.toLowerCase() === identifier ||
+          u.email.toLowerCase() === identifier ||
+          (u.username ?? "").toLowerCase() === identifier,
+      );
+      return match?.id ?? actor.id;
+    };
+    let created = 0;
+    for (const row of rows) {
+      const ownerId = findUser(row.agentIdentifier);
+      const reportId = randomBytes(16).toString("hex");
+      const submittedAt = row.status === "enviado" ? new Date().toISOString() : null;
+      await sql`
+        insert into reports (
+          id, company_id, user_id, business_date, recipient_email, physical_value, note, status, submitted_at, edited_by
+        ) values (
+          ${reportId}, ${actor.companyId}, ${ownerId}, ${row.businessDate},
+          ${seal(row.recipientEmail)}, ${row.physicalValue}, ${seal(row.note)},
+          ${row.status}, ${submittedAt}, ${actor.id}
+        )
+      `;
+      if (movements.length > 0 && ((row.quantity ?? 0) > 0 || (row.earnings ?? 0) > 0)) {
+        const matched =
+          (row.movementName
+            ? movements.find((m) => m.name.toLowerCase().includes(row.movementName))
+            : null) ?? movements[0];
+        const qty = row.quantity && row.quantity > 0 ? row.quantity : 1;
+        const unit =
+          row.earnings != null && row.earnings > 0 ? money2(row.earnings / qty) : num(matched.unit_value);
+        await sql`
+          insert into report_lines (
+            id, company_id, report_id, movement_id, quantity, unit_value_snapshot, payer_snapshot, name_snapshot
+          ) values (
+            ${randomBytes(16).toString("hex")}, ${actor.companyId}, ${reportId},
+            ${matched.id}, ${qty}, ${unit}, ${matched.payer}, ${row.movementName || matched.name}
+          )
+        `;
+      }
+      created += 1;
+    }
+    return { created };
+  });
+
+export const importReconciliations = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((rows: ImportedReconRow[]) => {
+    if (!Array.isArray(rows) || rows.length === 0) fail("Nenhuma reconciliação para importar.");
+    if (rows.length > 500) fail("Pode importar no máximo 500 linhas de cada vez.");
+    return rows.map((row) => {
+      if (!isDate(String(row.businessDate ?? ""))) {
+        fail(`Data inválida encontrada: ${row.businessDate || "(vazia)"}. Use AAAA-MM-DD.`);
+      }
+      return {
+        businessDate: String(row.businessDate),
+        agentIdentifier: String(row.agentIdentifier ?? "").trim().toLowerCase(),
+        valorInicial: cleanMoney(Number(row.valorInicial ?? 0), "Valor inicial"),
+        valorEmMao: cleanMoney(Number(row.valorEmMao ?? 0), "Valor em mão"),
+        valorEmConta: cleanMoney(Number(row.valorEmConta ?? 0), "Valor em conta"),
+        saidaJustificada: cleanMoney(Number(row.saidaJustificada ?? 0), "Saída justificada"),
+        justificacaoSaida: String(row.justificacaoSaida ?? "").trim().slice(0, 2000),
+        note: String(row.note ?? "").trim().slice(0, 2000),
+      };
+    });
+  })
+  .handler(async ({ context, data: rows }) => {
+    const actor = await requireActor(context.userId);
+    assertPermission(actor, "editReconciliations");
+    const sql = await getSql();
+    const companyUsers = await sql<{ id: string; name: string; email: string; username: string | null }>`
+      select u.id, u.name, u.email, p.username
+      from profiles p
+      join "user" u on u.id = p.user_id
+      where p.company_id = ${actor.companyId}
+    `;
+    const findUser = (identifier: string) => {
+      if (actor.role === "agente" || !identifier) {
+        const self = companyUsers.find((u) => u.id === actor.id);
+        return self ?? { id: actor.id, name: actor.name };
+      }
+      const match = companyUsers.find(
+        (u) =>
+          u.name.toLowerCase() === identifier ||
+          u.email.toLowerCase() === identifier ||
+          (u.username ?? "").toLowerCase() === identifier,
+      );
+      return match ?? { id: actor.id, name: actor.name };
+    };
+    let imported = 0;
+    let negativeCount = 0;
+    for (const row of rows) {
+      const target = findUser(row.agentIdentifier);
+      const existing = await sql<{ id: string }>`
+        select id from reconciliations
+        where company_id = ${actor.companyId} and user_id = ${target.id} and business_date = ${row.businessDate}
+        limit 1
+      `;
+      if (existing[0]) {
+        await sql`
+          update reconciliations set
+            valor_inicial = ${row.valorInicial},
+            valor_em_mao = ${row.valorEmMao},
+            valor_em_conta = ${row.valorEmConta},
+            justified_exit = ${row.saidaJustificada},
+            justified_exit_note = ${seal(row.justificacaoSaida)},
+            note = ${seal(row.note)},
+            created_by = ${actor.id},
+            updated_at = now()
+          where id = ${existing[0].id} and company_id = ${actor.companyId}
+        `;
+      } else {
+        await sql`
+          insert into reconciliations (
+            id, company_id, user_id, business_date, valor_inicial, valor_em_mao, valor_em_conta,
+            justified_exit, justified_exit_note, note, created_by
+          ) values (
+            ${randomBytes(16).toString("hex")}, ${actor.companyId}, ${target.id}, ${row.businessDate},
+            ${row.valorInicial}, ${row.valorEmMao}, ${row.valorEmConta}, ${row.saidaJustificada},
+            ${seal(row.justificacaoSaida)}, ${seal(row.note)}, ${actor.id}
+          )
+        `;
+      }
+      const finalValue = money2(row.valorEmMao + row.valorEmConta - row.saidaJustificada);
+      const difference = reconciliationDifference(row.valorInicial, finalValue);
+      if (difference < 0) {
+        await notifyNegativeBalance(sql, {
+          companyId: actor.companyId,
+          agentId: target.id,
+          agentName: target.name,
+          businessDate: row.businessDate,
+          difference,
+        });
+        negativeCount += 1;
+      }
+      imported += 1;
+    }
+    return { imported, negativeCount };
   });
 
 export const listReconciliations = createServerFn({ method: "POST" })

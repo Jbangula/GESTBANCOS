@@ -1,5 +1,6 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
+  Cloud,
   Files,
   LayoutDashboard,
   LogOut,
@@ -19,6 +20,7 @@ import type { Permission, Role } from "@/lib/agente/types";
 import { Logo } from "./logo";
 import { ThemeQuickToggle } from "./theme";
 import { IdleSession } from "./idle-session";
+import { NotificationsBell } from "./notifications-bell";
 import { toast } from "sonner";
 
 const NAV: {
@@ -45,6 +47,7 @@ const NAV: {
     roles: ["admin", "supervisor", "agente"],
     permission: "manageTeam",
   },
+  { to: "/workspace", label: "Workspace", icon: Cloud, roles: ["admin", "supervisor", "agente"] },
   { to: "/definicoes", label: "Definições", icon: Settings, roles: ["admin", "supervisor", "agente"] },
 ];
 
@@ -121,6 +124,7 @@ export function AppFrame() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              <NotificationsBell enabled={me.data?.ok === true} />
               <ThemeQuickToggle tone="ledger" />
               <Link to="/android" className="hidden rounded-xl px-2 py-2 text-sm font-semibold text-baby md:inline-flex">Android</Link>
               <button

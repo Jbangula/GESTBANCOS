@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Cloud, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { ImportDialog } from "@/components/import-dialog";
 import { NumericInput } from "@/components/numeric-input";
 import {
   deleteReconciliation,
+  importReconciliations,
   listAgents,
   listReports,
   listReconciliations,
@@ -20,6 +24,7 @@ import {
   todayISO,
 } from "@/lib/agente/format";
 import { errorText, useMe } from "@/lib/agente/hooks";
+import { exportReconciliationsExcel, exportReconciliationsPdf } from "@/lib/agente/io";
 import { reconciliationBalanceStatus, reconciliationDifference } from "@/lib/agente/reconciliation-balance";
 import type { Permission, Reconciliation } from "@/lib/agente/types";
 
@@ -48,6 +53,7 @@ export function ReconcileView() {
   const [justificacaoSaida, setJustificacaoSaida] = useState("");
   const [note, setNote] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const selectedUser =
     userId || (me.data?.ok && me.data.role === "agente" ? me.data.id : agents.data?.[0]?.id || "");
   const selectedAgent = agents.data?.find((agent) => agent.id === selectedUser);
@@ -143,12 +149,33 @@ export function ReconcileView() {
           note,
         },
       }),
-    onSuccess: async () => {
-      toast.success(
-        preview.balanced ? "Reconciliação equilibrada." : "Reconciliação guardada com diferença.",
-      );
+    onSuccess: async (result) => {
+      if (result.negativeBalanceNotified) {
+        toast.warning("Saldo negativo detectado. Notificação enviada ao agente e supervisores.");
+      } else {
+        toast.success(
+          preview.balanced ? "Reconciliação equilibrada." : "Reconciliação guardada com diferença.",
+        );
+      }
       resetForm();
       await queryClient.invalidateQueries({ queryKey: ["recon"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+    onError: (error) => toast.error(errorText(error)),
+  });
+  const importMut = useMutation({
+    mutationFn: importReconciliations,
+    onSuccess: async (result) => {
+      setImportOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["recon"] });
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      if (result.negativeCount > 0) {
+        toast.warning(
+          `${result.imported} reconciliação(ões) importada(s). ${result.negativeCount} alerta(s) de saldo negativo enviado(s).`,
+        );
+      } else {
+        toast.success(`${result.imported} reconciliação(ões) importada(s).`);
+      }
     },
     onError: (error) => toast.error(errorText(error)),
   });
@@ -335,6 +362,36 @@ export function ReconcileView() {
             </select>
           </label>
         </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {canEdit && (
+            <button type="button" className="btn btn-ghost" onClick={() => setImportOpen(true)}>
+              <Upload size={16} />
+              Importar (Excel / PDF)
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={rows.length === 0}
+            onClick={() => exportReconciliationsExcel(rows)}
+          >
+            <Download size={16} />
+            Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={rows.length === 0}
+            onClick={() => exportReconciliationsPdf(rows)}
+          >
+            <Download size={16} />
+            PDF (.pdf)
+          </button>
+          <Link to="/workspace" className="btn btn-ghost">
+            <Cloud size={16} />
+            Google Workspace
+          </Link>
+        </div>
         {list.isError && <p className="mt-3 text-sm">{errorText(list.error)}</p>}
         <ReconciliationTable
           rows={rows}
@@ -345,6 +402,13 @@ export function ReconcileView() {
           deleting={remove.isPending}
         />
       </section>
+      <ImportDialog
+        open={importOpen}
+        mode="reconciliations"
+        busy={importMut.isPending}
+        onClose={() => setImportOpen(false)}
+        onImportRecons={(importedRows) => importMut.mutate({ data: importedRows })}
+      />
     </div>
   );
 }

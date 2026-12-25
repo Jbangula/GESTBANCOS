@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Camera, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { deleteReport, listAgents, saveReport } from "@/lib/agente/api";
+import {
+  deleteReport,
+  deleteReportPhoto,
+  listAgents,
+  saveReport,
+  saveReportPhoto,
+} from "@/lib/agente/api";
 import { formatDate, formatNumericInput, formatWhen, money, payerLabel, todayISO } from "@/lib/agente/format";
 import { NumericInput } from "@/components/numeric-input";
 import { errorText, useMe } from "@/lib/agente/hooks";
-import type { ReportDetail, ReportLine } from "@/lib/agente/types";
+import { compressPhotoFile } from "@/lib/agente/photos";
+import type { ReportDetail, ReportLine, ReportPhoto, ReportPhotoInput } from "@/lib/agente/types";
 
 export function ReportForm({
   mode,
@@ -38,6 +46,14 @@ export function ReportForm({
     Object.fromEntries(lines.map((line) => [line.movementId, line.quantity])),
   );
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [savedPhotos, setSavedPhotos] = useState<ReportPhoto[]>(detail?.photos ?? []);
+  const [pendingPhotos, setPendingPhotos] = useState<ReportPhotoInput[]>([]);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setSavedPhotos(detail?.photos ?? []);
+  }, [detail?.photos]);
   useEffect(() => {
     if (canChooseAgent && !selectedAgentId && agents.data?.[0]) {
       setSelectedAgentId(agents.data[0].id);
@@ -85,9 +101,11 @@ export function ReportForm({
             movementId: line.movementId,
             quantity: qty[line.movementId] ?? 0,
           })),
+          photos: detail ? [] : pendingPhotos,
         },
       }),
     onSuccess: async (result, submit) => {
+      setPendingPhotos([]);
       await queryClient.invalidateQueries({ queryKey: ["reports"] });
       if (submit) {
         setSentTo(recipientEmail.trim());
@@ -101,6 +119,52 @@ export function ReportForm({
     },
     onError: (error) => toast.error(errorText(error)),
   });
+
+  const handlePhotoFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const totalNow = savedPhotos.length + pendingPhotos.length;
+    if (totalNow >= 5) {
+      toast.error("Limite de 5 fotos por relatório.");
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const files = Array.from(fileList).slice(0, 5 - totalNow);
+      for (const file of files) {
+        const compressed = await compressPhotoFile(file);
+        if (detail?.id) {
+          const uploaded = await saveReportPhoto({
+            data: { reportId: detail.id, photo: compressed },
+          });
+          setSavedPhotos((prev) => [...prev, uploaded]);
+        } else {
+          setPendingPhotos((prev) => [...prev, compressed]);
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["reports"] });
+      toast.success(files.length === 1 ? "Foto anexada." : `${files.length} fotos anexadas.`);
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveSavedPhoto = async (photoId: string) => {
+    if (!detail?.id) return;
+    setPhotoBusy(true);
+    try {
+      await deleteReportPhoto({ data: { reportId: detail.id, photoId } });
+      setSavedPhotos((prev) => prev.filter((p) => p.id !== photoId));
+      await queryClient.invalidateQueries({ queryKey: ["reports"] });
+      toast.success("Foto removida.");
+    } catch (error) {
+      toast.error(errorText(error));
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const remove = useMutation({
     mutationFn: () => deleteReport({ data: detail?.id ?? "" }),
@@ -251,6 +315,121 @@ export function ReportForm({
           />
         </label>
       </section>
+
+      <section className="card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg">Fotos / Comprovativos (opcional)</h2>
+            <p className="hint">
+              Pode anexar até 5 imagens (JPG, PNG ou WebP, máx. 2 MB cada). Não é obrigatório para enviar o relatório.
+            </p>
+          </div>
+          {editable && savedPhotos.length + pendingPhotos.length < 5 && (
+            <>
+              <input
+                ref={photoInputRef}
+                id="report-photo-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                className="sr-only"
+                disabled={photoBusy}
+                onChange={(event) => void handlePhotoFiles(event.target.files)}
+              />
+              <label htmlFor="report-photo-input" className="btn btn-ghost cursor-pointer">
+                <Camera size={16} />
+                {photoBusy ? "A processar…" : "Adicionar foto"}
+              </label>
+            </>
+          )}
+        </div>
+        {savedPhotos.length === 0 && pendingPhotos.length === 0 ? (
+          <p className="hint mt-3">Nenhuma foto anexada.</p>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+            {savedPhotos.map((photo) => (
+              <div key={photo.id} className="group relative overflow-hidden rounded-xl border border-line bg-canvas">
+                <button
+                  type="button"
+                  className="block w-full"
+                  onClick={() => setLightboxUrl(photo.dataUrl)}
+                  aria-label={`Ver ${photo.fileName}`}
+                >
+                  <img
+                    src={photo.dataUrl}
+                    alt={photo.fileName}
+                    className="h-28 w-full object-cover"
+                  />
+                </button>
+                <p className="truncate px-2 py-1 text-xs text-muted">{photo.fileName}</p>
+                {editable && (
+                  <button
+                    type="button"
+                    disabled={photoBusy}
+                    onClick={() => void handleRemoveSavedPhoto(photo.id)}
+                    aria-label={`Remover ${photo.fileName}`}
+                    className="absolute right-1.5 top-1.5 rounded-full bg-black/65 p-1.5 text-white hover:bg-red-700"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+            {pendingPhotos.map((photo, idx) => (
+              <div
+                key={`${photo.fileName}-${idx}`}
+                className="relative overflow-hidden rounded-xl border border-dashed border-baby-deep bg-canvas"
+              >
+                <button
+                  type="button"
+                  className="block w-full"
+                  onClick={() => setLightboxUrl(photo.dataUrl)}
+                  aria-label={`Ver ${photo.fileName}`}
+                >
+                  <img
+                    src={photo.dataUrl}
+                    alt={photo.fileName}
+                    className="h-28 w-full object-cover"
+                  />
+                </button>
+                <p className="truncate px-2 py-1 text-xs text-muted">{photo.fileName}</p>
+                <button
+                  type="button"
+                  onClick={() => setPendingPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label={`Remover ${photo.fileName}`}
+                  className="absolute right-1.5 top-1.5 rounded-full bg-black/65 p-1.5 text-white hover:bg-red-700"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            aria-label="Fechar imagem"
+            className="absolute right-4 top-4 rounded-full bg-white/90 p-2 text-navy"
+            onClick={() => setLightboxUrl(null)}
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Pré-visualização do comprovativo"
+            className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
 
       {groups.map(([group, groupLines]) => (
         <section key={group} className="card p-4">
