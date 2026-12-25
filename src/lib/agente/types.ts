@@ -32,8 +32,6 @@ export type MeOk = {
   accessEnd: string | null;
   accessDays: string;
   isPrincipal: boolean;
-  accountNumber: string;
-  agentPost: string;
 };
 
 export type MeDenied = {
@@ -148,6 +146,8 @@ export type TeamMember = {
   accessEnd: string | null;
   accessDays: string;
   saldoInicial: number;
+  accountNumber: string;
+  agentPost: string;
 };
 
 export type PendingReset = {

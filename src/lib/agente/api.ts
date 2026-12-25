@@ -48,8 +48,6 @@ type Actor = {
   accessEnd: string | null;
   accessDays: string;
   isPrincipal: boolean;
-  accountNumber: string;
-  agentPost: string;
 };
 
 function fail(message: string): never {
@@ -237,13 +235,10 @@ async function readActor(
     company_slug: string | null;
     company_name: string | null;
     company_active: boolean | null;
-    account_number: string | null;
-    agent_post: string | null;
   }>`
     select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
-           p.account_number, p.agent_post,
            c.slug as company_slug, c.name as company_name, c.active as company_active
     from "user" u
     left join profiles p on p.user_id = u.id
@@ -285,13 +280,10 @@ async function readActor(
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
-        account_number: string | null;
-        agent_post: string | null;
       }>`
         select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
-           p.account_number, p.agent_post,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -334,13 +326,10 @@ async function readActor(
         company_slug: string | null;
         company_name: string | null;
         company_active: boolean | null;
-        account_number: string | null;
-        agent_post: string | null;
       }>`
         select u.id, u.name, u.email, p.username, p.role, p.password_is_initial,
            p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports,
            p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team, p.company_id,
-           p.account_number, p.agent_post,
                c.slug as company_slug, c.name as company_name, c.active as company_active
         from "user" u
         left join profiles p on p.user_id = u.id
@@ -389,8 +378,6 @@ async function readActor(
     accessEnd: row.access_end,
     accessDays: row.access_days || "1,2,3,4,5,6,7",
     isPrincipal: row.email.toLowerCase() === MASTER_EMAIL,
-    accountNumber: asText(row.account_number),
-    agentPost: asText(row.agent_post),
   };
 }
 
@@ -597,8 +584,6 @@ export const loadMe = createServerFn({ method: "GET" })
       accessEnd: actor.accessEnd,
       accessDays: actor.accessDays,
       isPrincipal: actor.isPrincipal,
-      accountNumber: actor.accountNumber,
-      agentPost: actor.agentPost,
     };
   });
 
@@ -1795,6 +1780,8 @@ type NewUser = {
   accessEnd?: string | null;
   accessDays?: string;
   saldoInicial?: number;
+  accountNumber?: string;
+  agentPost?: string;
 };
 
 const PERMISSIONS: Permission[] = [
@@ -1847,6 +1834,10 @@ export const createMember = createServerFn({ method: "POST" })
       fail("Perfil inválido.");
     }
     const saldoInicial = cleanMoney(input.saldoInicial ?? 0, "Saldo inicial");
+    const accountNumber = String(input.accountNumber ?? "").trim();
+    const agentPost = String(input.agentPost ?? "").trim();
+    if (accountNumber.length > 60) fail("O número de conta deve ter no máximo 60 caracteres.");
+    if (agentPost.length > 120) fail("O posto do agente deve ter no máximo 120 caracteres.");
     const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
     return {
       name,
@@ -1855,6 +1846,8 @@ export const createMember = createServerFn({ method: "POST" })
       password,
       role: input.role,
       saldoInicial,
+      accountNumber,
+      agentPost,
       permissions: input.permissions ?? [],
       ...access,
     };
@@ -1881,8 +1874,8 @@ export const createMember = createServerFn({ method: "POST" })
         )
       `;
       await sql`
-        insert into profiles (user_id, company_id, role, username, password_is_initial, initial_balance, access_start, access_end, access_days, can_edit_reports, can_delete_reports, can_edit_reconciliations, can_delete_reconciliations, can_manage_movements, can_manage_team)
-        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false, ${data.saldoInicial}, ${data.start}, ${data.end}, ${data.days}, ${permissionFlags(data.permissions).can_edit_reports}, ${permissionFlags(data.permissions).can_delete_reports}, ${permissionFlags(data.permissions).can_edit_reconciliations}, ${permissionFlags(data.permissions).can_delete_reconciliations}, ${permissionFlags(data.permissions).can_manage_movements}, ${permissionFlags(data.permissions).can_manage_team})
+        insert into profiles (user_id, company_id, role, username, password_is_initial, initial_balance, account_number, agent_post, access_start, access_end, access_days, can_edit_reports, can_delete_reports, can_edit_reconciliations, can_delete_reconciliations, can_manage_movements, can_manage_team)
+        values (${id}, ${actor.companyId}, ${data.role}, ${data.username}, false, ${data.saldoInicial}, ${data.accountNumber}, ${data.agentPost}, ${data.start}, ${data.end}, ${data.days}, ${permissionFlags(data.permissions).can_edit_reports}, ${permissionFlags(data.permissions).can_delete_reports}, ${permissionFlags(data.permissions).can_edit_reconciliations}, ${permissionFlags(data.permissions).can_delete_reconciliations}, ${permissionFlags(data.permissions).can_manage_movements}, ${permissionFlags(data.permissions).can_manage_team})
       `;
     } catch (error) {
       if (isUnique(error)) fail("Já existe um utilizador com este email ou nome de utilizador.");
@@ -1910,6 +1903,8 @@ export const listTeam = createServerFn({ method: "GET" })
       access_end: string | null;
       access_days: string | null;
       initial_balance: string | null;
+      account_number: string | null;
+      agent_post: string | null;
       can_edit_reports: boolean | null;
       can_delete_reports: boolean | null;
       can_edit_reconciliations: boolean | null;
@@ -1917,7 +1912,7 @@ export const listTeam = createServerFn({ method: "GET" })
       can_manage_movements: boolean | null;
       can_manage_team: boolean | null;
     }>`
-      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at, p.initial_balance, p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports, p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team
+      select u.id, u.name, coalesce(p.username, split_part(u.email, '@', 1)) as username, u.email, p.role, p.password_is_initial, p.created_at, p.initial_balance, p.account_number, p.agent_post, p.access_start, p.access_end, p.access_days, p.can_edit_reports, p.can_delete_reports, p.can_edit_reconciliations, p.can_delete_reconciliations, p.can_manage_movements, p.can_manage_team
       from profiles p
       join "user" u on u.id = p.user_id
       where p.company_id = ${actor.companyId}
@@ -1944,6 +1939,8 @@ export const listTeam = createServerFn({ method: "GET" })
         accessEnd: member.access_end,
         accessDays: member.access_days || "1,2,3,4,5,6,7",
         saldoInicial: num(member.initial_balance),
+        accountNumber: asText(member.account_number),
+        agentPost: asText(member.agent_post),
       })),
     };
   });
@@ -1962,6 +1959,8 @@ export const updateMember = createServerFn({ method: "POST" })
       accessEnd?: string | null;
       accessDays?: string;
       saldoInicial?: number;
+      accountNumber?: string;
+      agentPost?: string;
     }) => {
       const name = input.name?.trim() ?? "";
       const username = normalizeUsername(input.username ?? "");
@@ -1971,6 +1970,10 @@ export const updateMember = createServerFn({ method: "POST" })
       if (!isUsername(username)) fail("O nome de utilizador deve ter 3 a 32 caracteres.");
       if (!ROLE_SET.has(input.role)) fail("Perfil inválido.");
       const saldoInicial = cleanMoney(input.saldoInicial ?? 0, "Saldo inicial");
+      const accountNumber = String(input.accountNumber ?? "").trim();
+      const agentPost = String(input.agentPost ?? "").trim();
+      if (accountNumber.length > 60) fail("O número de conta deve ter no máximo 60 caracteres.");
+      if (agentPost.length > 120) fail("O posto do agente deve ter no máximo 120 caracteres.");
       const access = validateAccessWindow(input.accessStart, input.accessEnd, input.accessDays);
       return {
         id: input.id,
@@ -1979,6 +1982,8 @@ export const updateMember = createServerFn({ method: "POST" })
         email,
         role: input.role,
         saldoInicial,
+        accountNumber,
+        agentPost,
         permissions: input.permissions ?? [],
         ...access,
       };
@@ -2008,7 +2013,7 @@ export const updateMember = createServerFn({ method: "POST" })
       if (isUnique(error)) fail("Já existe um utilizador com este email.");
       throw error;
     }
-    await sql`update profiles set role = ${data.role}, username = ${data.username}, initial_balance = ${data.saldoInicial}, access_start = ${data.start}, access_end = ${data.end}, access_days = ${data.days}, can_edit_reports = ${permissionFlags(data.permissions).can_edit_reports}, can_delete_reports = ${permissionFlags(data.permissions).can_delete_reports}, can_edit_reconciliations = ${permissionFlags(data.permissions).can_edit_reconciliations}, can_delete_reconciliations = ${permissionFlags(data.permissions).can_delete_reconciliations}, can_manage_movements = ${permissionFlags(data.permissions).can_manage_movements}, can_manage_team = ${permissionFlags(data.permissions).can_manage_team} where user_id = ${data.id} and company_id = ${actor.companyId}`;
+    await sql`update profiles set role = ${data.role}, username = ${data.username}, initial_balance = ${data.saldoInicial}, account_number = ${data.accountNumber}, agent_post = ${data.agentPost}, access_start = ${data.start}, access_end = ${data.end}, access_days = ${data.days}, can_edit_reports = ${permissionFlags(data.permissions).can_edit_reports}, can_delete_reports = ${permissionFlags(data.permissions).can_delete_reports}, can_edit_reconciliations = ${permissionFlags(data.permissions).can_edit_reconciliations}, can_delete_reconciliations = ${permissionFlags(data.permissions).can_delete_reconciliations}, can_manage_movements = ${permissionFlags(data.permissions).can_manage_movements}, can_manage_team = ${permissionFlags(data.permissions).can_manage_team} where user_id = ${data.id} and company_id = ${actor.companyId}`;
     return { ok: true as const };
   });
 
@@ -2098,27 +2103,6 @@ export const updateOwnName = createServerFn({ method: "POST" })
     await requireActor(context.userId);
     const sql = await getSql();
     await sql`update "user" set name = ${data}, "updatedAt" = now() where id = ${context.userId}`;
-    return { ok: true as const };
-  });
-
-export const updateOwnAgentDetails = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((input: { accountNumber: string; agentPost: string }) => {
-    const accountNumber = String(input.accountNumber ?? "").trim();
-    const agentPost = String(input.agentPost ?? "").trim();
-    if (accountNumber.length > 60) fail("O número de conta deve ter no máximo 60 caracteres.");
-    if (agentPost.length > 120) fail("O posto do agente deve ter no máximo 120 caracteres.");
-    return { accountNumber, agentPost };
-  })
-  .handler(async ({ context, data }) => {
-    const actor = await requireActor(context.userId);
-    const sql = await getSql();
-    await sql`
-      update profiles
-      set account_number = ${data.accountNumber},
-          agent_post = ${data.agentPost}
-      where user_id = ${actor.id} and company_id = ${actor.companyId}
-    `;
     return { ok: true as const };
   });
 

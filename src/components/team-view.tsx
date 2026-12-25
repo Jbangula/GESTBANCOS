@@ -122,6 +122,8 @@ export function TeamView() {
   const [accessEnd, setAccessEnd] = useState("");
   const [accessDays, setAccessDays] = useState("");
   const [saldoInicial, setSaldoInicial] = useState("0");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [agentPost, setAgentPost] = useState("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["team"] });
   const create = useMutation({
     mutationFn: () =>
@@ -137,6 +139,8 @@ export function TeamView() {
           accessEnd: accessEnd || null,
           accessDays,
           saldoInicial: parseMoneyInput(saldoInicial) ?? 0,
+          accountNumber,
+          agentPost,
         },
       }),
     onSuccess: async () => {
@@ -149,6 +153,8 @@ export function TeamView() {
       setAccessEnd("");
       setAccessDays("");
       setSaldoInicial("0");
+      setAccountNumber("");
+      setAgentPost("");
       toast.success("Utilizador criado. Já pode entrar com o email e a palavra-passe.");
       await refresh();
     },
@@ -213,6 +219,26 @@ export function TeamView() {
             <option value="supervisor">Supervisor</option>
             <option value="admin">Administrador</option>
           </select>
+        </label>
+        <label>
+          <span className="label">Número de conta</span>
+          <input
+            className="field"
+            value={accountNumber}
+            maxLength={60}
+            onChange={(event) => setAccountNumber(event.target.value)}
+            placeholder="Ex.: 0040.0000.0000.0000"
+          />
+        </label>
+        <label className="md:col-span-2">
+          <span className="label">Posto do agente</span>
+          <input
+            className="field"
+            value={agentPost}
+            maxLength={120}
+            onChange={(event) => setAgentPost(event.target.value)}
+            placeholder="Ex.: Posto Maianga / Balcão 02"
+          />
         </label>
         <div className="md:col-span-2">
           <AccessFields
@@ -283,6 +309,8 @@ function MemberCard({
     member.accessDays === "1,2,3,4,5,6,7" ? "" : member.accessDays,
   );
   const [saldoInicial, setSaldoInicial] = useState(formatNumericInput(String(member.saldoInicial).replace(".", ",")));
+  const [accountNumber, setAccountNumber] = useState(member.accountNumber);
+  const [agentPost, setAgentPost] = useState(member.agentPost);
   const save = useMutation({
     mutationFn: () =>
       updateMember({
@@ -297,6 +325,8 @@ function MemberCard({
           accessEnd: accessEnd || null,
           accessDays,
           saldoInicial: parseMoneyInput(saldoInicial) ?? 0,
+          accountNumber,
+          agentPost,
         },
       }),
     onSuccess: async () => {
@@ -367,6 +397,28 @@ function MemberCard({
         setEnd={setAccessEnd}
         setDays={setAccessDays}
       />
+      <div className="grid gap-3 md:grid-cols-2">
+        <label>
+          <span className="label">Número de conta</span>
+          <input
+            className="field"
+            value={accountNumber}
+            maxLength={60}
+            onChange={(event) => setAccountNumber(event.target.value)}
+            placeholder="Ex.: 0040.0000.0000.0000"
+          />
+        </label>
+        <label>
+          <span className="label">Posto do agente</span>
+          <input
+            className="field"
+            value={agentPost}
+            maxLength={120}
+            onChange={(event) => setAgentPost(event.target.value)}
+            placeholder="Ex.: Posto Maianga / Balcão 02"
+          />
+        </label>
+      </div>
       <label>
         <span className="label">Saldo inicial (Kz)</span>
         <NumericInput
