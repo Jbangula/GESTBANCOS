@@ -181,6 +181,8 @@ export function ReportForm({
     ? buildMailto({
         company: detail?.companyName ?? (me.data?.ok ? me.data.companyName : "Agente"),
         agent: detail?.agentName ?? selectedAgent?.name ?? (me.data?.ok ? me.data.name : "Agente"),
+        accountNumber: detail?.accountNumber ?? selectedAgent?.accountNumber ?? "",
+        agentPost: detail?.agentPost ?? selectedAgent?.agentPost ?? "",
         date: businessDate,
         email: sentTo,
         lines,
@@ -200,7 +202,11 @@ export function ReportForm({
           </h1>
           {detail && (
             <p className="hint mt-1">
-              {detail.agentName} · {detail.status === "enviado" ? "Enviado" : "Rascunho"}
+              {detail.agentName}
+              {detail.accountNumber ? ` · Conta: ${detail.accountNumber}` : ""}
+              {detail.agentPost ? ` · ${detail.agentPost}` : ""}
+              {" · "}
+              {detail.status === "enviado" ? "Enviado" : "Rascunho"}
               {detail.submittedAt ? ` · ${formatWhen(detail.submittedAt)}` : ""}
             </p>
           )}
@@ -267,7 +273,17 @@ export function ReportForm({
                 </option>
               ))}
             </select>
-            <span className="hint">O relatório ficará registado em nome do agente escolhido.</span>
+            <span className="hint">
+              O relatório ficará registado em nome do agente escolhido.
+              {selectedAgent && (selectedAgent.accountNumber || selectedAgent.agentPost) && (
+                <>
+                  {" "}
+                  {[selectedAgent.accountNumber ? `Conta: ${selectedAgent.accountNumber}` : "", selectedAgent.agentPost ? `Posto: ${selectedAgent.agentPost}` : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </>
+              )}
+            </span>
           </label>
         )}
         <label>
@@ -585,6 +601,8 @@ export function ReportForm({
 function buildMailto(input: {
   company: string;
   agent: string;
+  accountNumber: string;
+  agentPost: string;
   date: string;
   email: string;
   lines: ReportLine[];
@@ -596,6 +614,8 @@ function buildMailto(input: {
     input.company,
     "Relatório de movimentos",
     `Agente: ${input.agent}`,
+    ...(input.accountNumber ? [`N.º de conta: ${input.accountNumber}`] : []),
+    ...(input.agentPost ? [`Posto: ${input.agentPost}`] : []),
     `Data: ${formatDate(input.date)}`,
     "",
     ...input.lines

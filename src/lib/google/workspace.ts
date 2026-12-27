@@ -192,10 +192,12 @@ export async function exportReportsToGoogleSheet(
   });
   const tabTitle = created.sheets?.[0]?.properties?.title ?? "Relatórios";
   const values: (string | number)[][] = [
-    ["Data", "Agente", "Estado", "Movimentos", "Rendimento (Kz)", "BAI (Kz)", "AB (Kz)", "Misto (Kz)", "Valor físico (Kz)", "Fotos", "Receptor"],
+    ["Data", "Agente", "N.º de conta", "Posto", "Estado", "Movimentos", "Rendimento (Kz)", "BAI (Kz)", "AB (Kz)", "Misto (Kz)", "Valor físico (Kz)", "Fotos", "Receptor"],
     ...rows.map((r) => [
       r.businessDate,
       r.agentName,
+      r.accountNumber,
+      r.agentPost,
       r.status === "enviado" ? "Enviado" : "Rascunho",
       r.movements,
       Number(r.earnings.toFixed(2)),
@@ -208,6 +210,8 @@ export async function exportReportsToGoogleSheet(
     ]),
     [
       "TOTAL",
+      "",
+      "",
       "",
       "",
       rows.reduce((s, r) => s + r.movements, 0),
@@ -252,10 +256,12 @@ export async function exportReconsToGoogleSheet(
   });
   const tabTitle = created.sheets?.[0]?.properties?.title ?? "Reconciliações";
   const values: (string | number)[][] = [
-    ["Data", "Agente", "Saldo inicial (Kz)", "Valor em mão (Kz)", "Valor em conta (Kz)", "Saída justificada (Kz)", "Valor final (Kz)", "Diferença (Kz)", "Estado", "Justificação", "Nota"],
+    ["Data", "Agente", "N.º de conta", "Posto", "Saldo inicial (Kz)", "Valor em mão (Kz)", "Valor em conta (Kz)", "Saída justificada (Kz)", "Valor final (Kz)", "Diferença (Kz)", "Estado", "Justificação", "Nota"],
     ...rows.map((r) => [
       r.businessDate,
       r.agentName,
+      r.accountNumber,
+      r.agentPost,
       Number(r.valorInicial.toFixed(2)),
       Number(r.valorEmMao.toFixed(2)),
       Number(r.valorEmConta.toFixed(2)),
@@ -321,8 +327,12 @@ export async function createSummaryGoogleDoc(
       : input.reports
           .slice(0, 100)
           .map(
-            (r) =>
-              `• ${formatDate(r.businessDate)} | ${r.agentName} | ${r.status === "enviado" ? "Enviado" : "Rascunho"} | ${r.movements} mov. | ${money(r.earnings)}\n`,
+            (r) => {
+              const meta = [r.accountNumber ? `Conta: ${r.accountNumber}` : "", r.agentPost ? `Posto: ${r.agentPost}` : ""]
+                .filter(Boolean)
+                .join(" · ");
+              return `• ${formatDate(r.businessDate)} | ${r.agentName}${meta ? ` (${meta})` : ""} | ${r.status === "enviado" ? "Enviado" : "Rascunho"} | ${r.movements} mov. | ${money(r.earnings)}\n`;
+            },
           )),
     `\nReconciliações\n`,
     ...(input.reconciliations.length === 0
@@ -330,8 +340,12 @@ export async function createSummaryGoogleDoc(
       : input.reconciliations
           .slice(0, 100)
           .map(
-            (r) =>
-              `• ${formatDate(r.businessDate)} | ${r.agentName} | Inicial: ${money(r.valorInicial)} | Final: ${money(r.valorFinal)} | Dif.: ${money(r.difference)}\n`,
+            (r) => {
+              const meta = [r.accountNumber ? `Conta: ${r.accountNumber}` : "", r.agentPost ? `Posto: ${r.agentPost}` : ""]
+                .filter(Boolean)
+                .join(" · ");
+              return `• ${formatDate(r.businessDate)} | ${r.agentName}${meta ? ` (${meta})` : ""} | Inicial: ${money(r.valorInicial)} | Final: ${money(r.valorFinal)} | Dif.: ${money(r.difference)}\n`;
+            },
           )),
   ];
   const fullText = lines.join("");
@@ -460,8 +474,12 @@ export async function createSummaryGoogleSlides(
             : input.reconciliations
                 .slice(0, 8)
                 .map(
-                  (r) =>
-                    `${formatDate(r.businessDate)} · ${r.agentName}: Inicial ${money(r.valorInicial)} | Final ${money(r.valorFinal)} (${money(r.difference)})`,
+                  (r) => {
+                    const meta = [r.accountNumber ? `Conta ${r.accountNumber}` : "", r.agentPost ? r.agentPost : ""]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return `${formatDate(r.businessDate)} · ${r.agentName}${meta ? ` (${meta})` : ""}: Inicial ${money(r.valorInicial)} | Final ${money(r.valorFinal)} (${money(r.difference)})`;
+                  },
                 )
                 .join("\n"),
       },

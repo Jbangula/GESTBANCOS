@@ -83,6 +83,8 @@ export type ReportDetail = {
   id: string;
   userId: string;
   agentName: string;
+  accountNumber: string;
+  agentPost: string;
   businessDate: string;
   recipientEmail: string;
   physicalValue: number | null;
@@ -101,6 +103,8 @@ export type ReportSummary = {
   id: string;
   userId: string;
   agentName: string;
+  accountNumber: string;
+  agentPost: string;
   businessDate: string;
   status: "rascunho" | "enviado";
   submittedAt: string | null;
@@ -120,6 +124,8 @@ export type Reconciliation = {
   id: string;
   userId: string;
   agentName: string;
+  accountNumber: string;
+  agentPost: string;
   businessDate: string;
   valorInicial: number;
   valorEmMao: number;
@@ -162,6 +168,8 @@ export type AgentOption = {
   email: string;
   role: Role;
   saldoInicial: number;
+  accountNumber: string;
+  agentPost: string;
 };
 
 export type AppNotification = {
@@ -171,6 +179,7 @@ export type AppNotification = {
   message: string;
   relatedDate: string | null;
   relatedAgentId: string | null;
+  relatedReportId: string | null;
   difference: number | null;
   readAt: string | null;
   createdAt: string;

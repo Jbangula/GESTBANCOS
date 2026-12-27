@@ -70,6 +70,8 @@ export function exportReportsExcel(rows: ReportSummary[], fileName = "relatorios
   const data = rows.map((row) => ({
     Data: row.businessDate,
     Agente: row.agentName,
+    "N.º de conta": row.accountNumber,
+    Posto: row.agentPost,
     Estado: row.status === "enviado" ? "Enviado" : "Rascunho",
     Movimentos: row.movements,
     "Rendimento (Kz)": Number(row.earnings.toFixed(2)),
@@ -100,10 +102,14 @@ export function exportReportsPdf(rows: ReportSummary[], title = "Relatórios —
 
   autoTable(doc, {
     startY: 28,
-    head: [["Data", "Agente", "Estado", "Mov.", "Rendimento", "Valor físico", "Fotos", "Receptor"]],
+    head: [
+      ["Data", "Agente", "N.º de conta", "Posto", "Estado", "Mov.", "Rendimento", "Valor físico", "Fotos", "Receptor"],
+    ],
     body: rows.map((row) => [
       formatDate(row.businessDate),
       row.agentName,
+      row.accountNumber || "—",
+      row.agentPost || "—",
       row.status === "enviado" ? "Enviado" : "Rascunho",
       String(row.movements),
       money(row.earnings),
@@ -111,8 +117,8 @@ export function exportReportsPdf(rows: ReportSummary[], title = "Relatórios —
       String(row.photoCount),
       row.recipientEmail || "—",
     ]),
-    foot: [["Total", "", "", String(totalMov), money(totalEarn), "", "", ""]],
-    styles: { fontSize: 9 },
+    foot: [["Total", "", "", "", "", String(totalMov), money(totalEarn), "", "", ""]],
+    styles: { fontSize: 8 },
     headStyles: { fillColor: [12, 45, 116] },
     footStyles: { fillColor: [231, 244, 251], textColor: [12, 45, 116], fontStyle: "bold" },
   });
@@ -123,6 +129,8 @@ export function exportReconciliationsExcel(rows: Reconciliation[], fileName = "r
   const data = rows.map((row) => ({
     Data: row.businessDate,
     Agente: row.agentName,
+    "N.º de conta": row.accountNumber,
+    Posto: row.agentPost,
     "Saldo inicial (Kz)": Number(row.valorInicial.toFixed(2)),
     "Valor em mão (Kz)": Number(row.valorEmMao.toFixed(2)),
     "Valor em conta (Kz)": Number(row.valorEmConta.toFixed(2)),
@@ -165,11 +173,13 @@ export function exportReconciliationsPdf(
   autoTable(doc, {
     startY: 28,
     head: [
-      ["Data", "Agente", "Inicial", "Em mão", "Em conta", "Saída just.", "Final", "Diferença", "Estado"],
+      ["Data", "Agente", "N.º de conta", "Posto", "Inicial", "Em mão", "Em conta", "Saída just.", "Final", "Diferença", "Estado"],
     ],
     body: rows.map((row) => [
       formatDate(row.businessDate),
       row.agentName,
+      row.accountNumber || "—",
+      row.agentPost || "—",
       money(row.valorInicial),
       money(row.valorEmMao),
       money(row.valorEmConta),
@@ -186,6 +196,8 @@ export function exportReconciliationsPdf(
       [
         "Totais",
         "",
+        "",
+        "",
         money(tInicial),
         money(tMao),
         money(tConta),
@@ -195,11 +207,11 @@ export function exportReconciliationsPdf(
         "",
       ],
     ],
-    styles: { fontSize: 8.5 },
+    styles: { fontSize: 7.5 },
     headStyles: { fillColor: [12, 45, 116] },
     footStyles: { fillColor: [231, 244, 251], textColor: [12, 45, 116], fontStyle: "bold" },
     didParseCell(hook) {
-      if (hook.section === "body" && hook.column.index === 8) {
+      if (hook.section === "body" && hook.column.index === 10) {
         const text = String(hook.cell.raw ?? "");
         if (text === "Saldo negativo") {
           hook.cell.styles.textColor = [185, 28, 28];

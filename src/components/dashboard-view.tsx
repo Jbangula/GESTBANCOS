@@ -296,7 +296,18 @@ export function SummaryTable({ rows, showAgent }: { rows: ReportSummary[]; showA
                 </Link>
                 <p className="hint">{formatWhen(row.submittedAt ?? row.updatedAt)}</p>
               </td>
-              {showAgent && <td>{row.agentName}</td>}
+              {showAgent && (
+                <td>
+                  <div>{row.agentName}</div>
+                  {(row.accountNumber || row.agentPost) && (
+                    <p className="hint">
+                      {[row.accountNumber ? `Conta: ${row.accountNumber}` : "", row.agentPost]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                </td>
+              )}
               <td className="num whitespace-nowrap">{row.movements}</td>
               <td className="num whitespace-nowrap font-semibold">{money(row.earnings)}</td>
               <td className="num whitespace-nowrap">{money(row.bai)}</td>

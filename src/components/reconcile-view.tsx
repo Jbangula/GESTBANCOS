@@ -56,9 +56,16 @@ export function ReconcileView() {
   const [note, setNote] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const sortedAgents = useMemo(
+    () =>
+      [...(agents.data ?? [])].sort((a, b) =>
+        a.name.trim().localeCompare(b.name.trim(), "pt", { sensitivity: "base" }),
+      ),
+    [agents.data],
+  );
   const selectedUser =
-    userId || (me.data?.ok && me.data.role === "agente" ? me.data.id : agents.data?.[0]?.id || "");
-  const selectedAgent = agents.data?.find((agent) => agent.id === selectedUser);
+    userId || (me.data?.ok && me.data.role === "agente" ? me.data.id : sortedAgents[0]?.id || "");
+  const selectedAgent = sortedAgents.find((agent) => agent.id === selectedUser);
   const sourceReports = useQuery({
     queryKey: ["recon-report-source", selectedUser, businessDate],
     queryFn: () =>
@@ -105,7 +112,19 @@ export function ReconcileView() {
     refetchInterval: 8000,
     enabled: me.data?.ok === true,
   });
-  const rows = list.data ?? [];
+  const rows = useMemo(
+    () =>
+      [...(list.data ?? [])].sort((a, b) => {
+        const byDate = b.businessDate.localeCompare(a.businessDate);
+        if (byDate !== 0) return byDate;
+        const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
+        if (byName !== 0) return byName;
+        const timeA = new Date(a.updatedAt).getTime() || 0;
+        const timeB = new Date(b.updatedAt).getTime() || 0;
+        return timeB - timeA;
+      }),
+    [list.data],
+  );
   const totals = rows.reduce(
     (sum, row) => ({
       inicial: sum.inicial + row.valorInicial,
@@ -220,13 +239,20 @@ export function ReconcileView() {
                       saldoInicial: selectedAgent?.saldoInicial ?? 0,
                     },
                   ]
-                : (agents.data ?? [])
+                : sortedAgents
               ).map((agent) => (
                 <option key={agent.id} value={agent.id}>
                   {agent.name}
                 </option>
               ))}
             </select>
+            {selectedAgent && (selectedAgent.accountNumber || selectedAgent.agentPost) && (
+              <span className="hint">
+                {[selectedAgent.accountNumber ? `Conta: ${selectedAgent.accountNumber}` : "", selectedAgent.agentPost ? `Posto: ${selectedAgent.agentPost}` : ""]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            )}
           </label>
           <label>
             <span className="label">Data</span>
@@ -356,7 +382,7 @@ export function ReconcileView() {
               onChange={(event) => setFilterUser(event.target.value)}
             >
               <option value="all">Todos</option>
-              {(agents.data ?? []).map((agent) => (
+              {sortedAgents.map((agent) => (
                 <option key={agent.id} value={agent.id}>
                   {agent.name}
                 </option>
@@ -458,7 +484,16 @@ function ReconciliationTable({
                 {formatDate(row.businessDate)}
                 <p className="hint">{formatWhen(row.updatedAt)}</p>
               </td>
-              <td>{row.agentName}</td>
+              <td>
+                <div>{row.agentName}</div>
+                {(row.accountNumber || row.agentPost) && (
+                  <p className="hint">
+                    {[row.accountNumber ? `Conta: ${row.accountNumber}` : "", row.agentPost]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+              </td>
               <td className="num">{money(row.valorInicial)}</td>
               <td className="num">{money(row.valorEmMao)}</td>
               <td className="num">{money(row.valorEmConta)}</td>

@@ -720,6 +720,8 @@ export const listReports = createServerFn({ method: "POST" })
       id: string;
       user_id: string;
       agent_name: string;
+      account_number: string | null;
+      agent_post: string | null;
       business_date: string;
       status: "rascunho" | "enviado";
       submitted_at: string | null;
@@ -733,7 +735,10 @@ export const listReports = createServerFn({ method: "POST" })
       misto: string | null;
       photo_count: number;
     }>`
-      select r.id, r.user_id, u.name as agent_name, r.business_date::text as business_date,
+      select r.id, r.user_id, u.name as agent_name,
+             coalesce(p.account_number, '') as account_number,
+             coalesce(p.agent_post, '') as agent_post,
+             r.business_date::text as business_date,
              r.status, r.submitted_at, r.updated_at, r.recipient_email, r.physical_value,
              coalesce(sum(l.quantity), 0)::int as movements,
              coalesce(sum(l.quantity * l.unit_value_snapshot), 0) as earnings,
@@ -743,12 +748,13 @@ export const listReports = createServerFn({ method: "POST" })
              (select count(*)::int from report_photos rp where rp.report_id = r.id and rp.company_id = r.company_id) as photo_count
       from reports r
       join "user" u on u.id = r.user_id
+      left join profiles p on p.user_id = r.user_id and p.company_id = r.company_id
       left join report_lines l on l.report_id = r.id and l.company_id = r.company_id
       where r.company_id = ${actor.companyId}
         and r.business_date between ${data.from} and ${data.to}
         and (${data.drafts}::boolean or r.status = 'enviado')
         and (${scope}::text = 'all' or r.user_id = ${scope})
-      group by r.id, r.user_id, u.name, r.business_date, r.status, r.submitted_at,
+      group by r.id, r.user_id, u.name, p.account_number, p.agent_post, r.business_date, r.status, r.submitted_at,
                r.updated_at, r.recipient_email, r.physical_value, r.created_at
       order by r.business_date desc, lower(u.name) asc, r.created_at desc
       limit 1000
@@ -759,6 +765,8 @@ export const listReports = createServerFn({ method: "POST" })
           id: row.id,
           userId: row.user_id,
           agentName: row.agent_name,
+          accountNumber: asText(row.account_number),
+          agentPost: asText(row.agent_post),
           businessDate: asText(row.business_date).slice(0, 10),
           status: row.status,
           submittedAt: row.submitted_at,
@@ -801,6 +809,8 @@ export const getReport = createServerFn({ method: "POST" })
       id: string;
       user_id: string;
       agent_name: string;
+      account_number: string | null;
+      agent_post: string | null;
       business_date: string;
       recipient_email: string;
       physical_value: string | null;
@@ -809,10 +819,14 @@ export const getReport = createServerFn({ method: "POST" })
       submitted_at: string | null;
       updated_at: string;
     }>`
-      select r.id, r.user_id, u.name as agent_name, r.business_date::text as business_date,
+      select r.id, r.user_id, u.name as agent_name,
+             coalesce(p.account_number, '') as account_number,
+             coalesce(p.agent_post, '') as agent_post,
+             r.business_date::text as business_date,
              r.recipient_email, r.physical_value, r.note, r.status, r.submitted_at, r.updated_at
       from reports r
       join "user" u on u.id = r.user_id
+      left join profiles p on p.user_id = r.user_id and p.company_id = r.company_id
       where r.id = ${id} and r.company_id = ${actor.companyId}
       limit 1
     `;
@@ -899,6 +913,8 @@ export const getReport = createServerFn({ method: "POST" })
       id: report.id,
       userId: report.user_id,
       agentName: report.agent_name,
+      accountNumber: asText(report.account_number),
+      agentPost: asText(report.agent_post),
       businessDate: asText(report.business_date).slice(0, 10),
       recipientEmail: openSeal(report.recipient_email),
       physicalValue: report.physical_value == null ? null : num(report.physical_value),
@@ -1198,6 +1214,7 @@ export const saveReport = createServerFn({ method: "POST" })
         actorId: actor.id,
         agentId: ownerId,
         agentName: ownerName,
+        reportId,
         businessDate: data.businessDate,
         movements,
         earnings,
@@ -1310,8 +1327,13 @@ export const listAgents = createServerFn({ method: "GET" })
     const actor = await requireActor(context.userId);
     const sql = await getSql();
     if (actor.role === "agente") {
-      const balance = await sql<{ initial_balance: string | null }>`
-        select initial_balance
+      const profile = await sql<{
+        initial_balance: string | null;
+        account_number: string | null;
+        agent_post: string | null;
+      }>`
+        select initial_balance, coalesce(account_number, '') as account_number,
+               coalesce(agent_post, '') as agent_post
         from profiles
         where user_id = ${actor.id} and company_id = ${actor.companyId}
         limit 1
@@ -1322,7 +1344,9 @@ export const listAgents = createServerFn({ method: "GET" })
           name: actor.name,
           email: actor.email,
           role: actor.role,
-          saldoInicial: num(balance[0]?.initial_balance),
+          saldoInicial: num(profile[0]?.initial_balance),
+          accountNumber: asText(profile[0]?.account_number),
+          agentPost: asText(profile[0]?.agent_post),
         },
       ];
     }
@@ -1332,20 +1356,28 @@ export const listAgents = createServerFn({ method: "GET" })
       email: string;
       role: Role;
       initial_balance: string | null;
+      account_number: string | null;
+      agent_post: string | null;
     }>`
-      select u.id, u.name, u.email, p.role, p.initial_balance
+      select u.id, u.name, u.email, p.role, p.initial_balance,
+             coalesce(p.account_number, '') as account_number,
+             coalesce(p.agent_post, '') as agent_post
       from profiles p
       join "user" u on u.id = p.user_id
       where p.company_id = ${actor.companyId}
-      order by u.name
+      order by lower(u.name) asc
     `;
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      role: row.role,
-      saldoInicial: num(row.initial_balance),
-    }));
+    return rows
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        saldoInicial: num(row.initial_balance),
+        accountNumber: asText(row.account_number),
+        agentPost: asText(row.agent_post),
+      }))
+      .sort((a, b) => a.name.trim().localeCompare(b.name.trim(), "pt", { sensitivity: "base" }));
   });
 
 type ReconInput = {
@@ -1479,6 +1511,7 @@ async function notifyReportSubmitted(
     actorId: string;
     agentId: string;
     agentName: string;
+    reportId: string;
     businessDate: string;
     movements: number;
     earnings: number;
@@ -1501,10 +1534,10 @@ async function notifyReportSubmitted(
   for (const recipientId of recipients) {
     await sql`
       insert into notifications (
-        id, company_id, user_id, kind, title, message, related_date, related_agent_id, difference
+        id, company_id, user_id, kind, title, message, related_date, related_agent_id, related_report_id, difference
       ) values (
         ${randomBytes(16).toString("hex")}, ${input.companyId}, ${recipientId},
-        'geral', ${title}, ${message}, ${input.businessDate}, ${input.agentId}, null
+        'geral', ${title}, ${message}, ${input.businessDate}, ${input.agentId}, ${input.reportId}, null
       )
     `;
   }
@@ -1522,12 +1555,13 @@ export const listNotifications = createServerFn({ method: "GET" })
       message: string;
       related_date: string | null;
       related_agent_id: string | null;
+      related_report_id: string | null;
       difference: string | null;
       read_at: string | null;
       created_at: string;
     }>`
       select id, kind, title, message, related_date::text as related_date,
-             related_agent_id, difference, read_at, created_at
+             related_agent_id, related_report_id, difference, read_at, created_at
       from notifications
       where company_id = ${actor.companyId} and user_id = ${actor.id}
       order by created_at desc
@@ -1540,6 +1574,7 @@ export const listNotifications = createServerFn({ method: "GET" })
       message: row.message,
       relatedDate: row.related_date ? asText(row.related_date).slice(0, 10) : null,
       relatedAgentId: row.related_agent_id,
+      relatedReportId: row.related_report_id ?? null,
       difference: row.difference == null ? null : num(row.difference),
       readAt: row.read_at,
       createdAt: row.created_at,
@@ -1779,6 +1814,8 @@ export const listReconciliations = createServerFn({ method: "POST" })
       id: string;
       user_id: string;
       agent_name: string;
+      account_number: string | null;
+      agent_post: string | null;
       business_date: string;
       valor_inicial: string;
       valor_em_mao: string;
@@ -1788,40 +1825,56 @@ export const listReconciliations = createServerFn({ method: "POST" })
       note: string;
       updated_at: string;
     }>`
-      select c.id, c.user_id, u.name as agent_name, c.business_date::text as business_date,
+      select c.id, c.user_id, u.name as agent_name,
+             coalesce(p.account_number, '') as account_number,
+             coalesce(p.agent_post, '') as agent_post,
+             c.business_date::text as business_date,
              c.valor_inicial, c.valor_em_mao, c.valor_em_conta,
              c.justified_exit, c.justified_exit_note, c.note, c.updated_at
       from reconciliations c
       join "user" u on u.id = c.user_id
+      left join profiles p on p.user_id = c.user_id and p.company_id = c.company_id
       where c.company_id = ${actor.companyId}
         and c.business_date between ${data.from} and ${data.to}
         and (${scope}::text = 'all' or c.user_id = ${scope})
-      order by c.business_date desc, u.name
+      order by c.business_date desc, lower(u.name) asc, c.updated_at desc
     `;
-    return rows.map((row) => {
-      const inicial = num(row.valor_inicial);
-      const mao = num(row.valor_em_mao);
-      const conta = num(row.valor_em_conta);
-      const exit = num(row.justified_exit);
-      const finalValue = money2(mao + conta - exit);
-      const difference = reconciliationDifference(inicial, finalValue);
-      return {
-        id: row.id,
-        userId: row.user_id,
-        agentName: row.agent_name,
-        businessDate: asText(row.business_date).slice(0, 10),
-        valorInicial: inicial,
-        valorEmMao: mao,
-        valorEmConta: conta,
-        saidaJustificada: exit,
-        justificacaoSaida: openSeal(row.justified_exit_note),
-        valorFinal: finalValue,
-        balanced: Math.round(inicial * 100) === Math.round(finalValue * 100),
-        difference,
-        note: openSeal(row.note),
-        updatedAt: row.updated_at,
-      };
-    });
+    return rows
+      .map((row) => {
+        const inicial = num(row.valor_inicial);
+        const mao = num(row.valor_em_mao);
+        const conta = num(row.valor_em_conta);
+        const exit = num(row.justified_exit);
+        const finalValue = money2(mao + conta - exit);
+        const difference = reconciliationDifference(inicial, finalValue);
+        return {
+          id: row.id,
+          userId: row.user_id,
+          agentName: row.agent_name,
+          accountNumber: asText(row.account_number),
+          agentPost: asText(row.agent_post),
+          businessDate: asText(row.business_date).slice(0, 10),
+          valorInicial: inicial,
+          valorEmMao: mao,
+          valorEmConta: conta,
+          saidaJustificada: exit,
+          justificacaoSaida: openSeal(row.justified_exit_note),
+          valorFinal: finalValue,
+          balanced: Math.round(inicial * 100) === Math.round(finalValue * 100),
+          difference,
+          note: openSeal(row.note),
+          updatedAt: row.updated_at,
+        };
+      })
+      .sort((a, b) => {
+        const byDate = b.businessDate.localeCompare(a.businessDate);
+        if (byDate !== 0) return byDate;
+        const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
+        if (byName !== 0) return byName;
+        const timeA = new Date(a.updatedAt).getTime() || 0;
+        const timeB = new Date(b.updatedAt).getTime() || 0;
+        return timeB - timeA;
+      });
   });
 
 export const deleteReconciliation = createServerFn({ method: "POST" })

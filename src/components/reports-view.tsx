@@ -177,7 +177,18 @@ export function ReportsView() {
                     </Link>
                     <p className="hint">{formatWhen(row.submittedAt ?? row.updatedAt)}</p>
                   </td>
-                  {role !== "agente" && <td>{row.agentName}</td>}
+                  {role !== "agente" && (
+                    <td>
+                      <div>{row.agentName}</div>
+                      {(row.accountNumber || row.agentPost) && (
+                        <p className="hint">
+                          {[row.accountNumber ? `Conta: ${row.accountNumber}` : "", row.agentPost]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    </td>
+                  )}
                   <td>
                     <span className="badge">{row.status === "enviado" ? "Enviado" : "Rascunho"}</span>
                     {row.editable && row.status === "enviado" && <p className="hint">Editável</p>}

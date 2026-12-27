@@ -108,13 +108,32 @@ export function NotificationsBell({ enabled = true }: { enabled?: boolean }) {
                         <p className="mt-1 text-xs text-ink/85">{item.message}</p>
                         <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
                           <span>{formatWhen(item.createdAt)}</span>
-                          <Link
-                            to={isAlert ? "/reconciliacao" : "/relatorios"}
-                            className="font-semibold text-baby-deep hover:underline"
-                            onClick={() => setOpen(false)}
-                          >
-                            {isAlert ? "Ver reconciliação" : "Ver relatórios"}
-                          </Link>
+                          {isAlert ? (
+                            <Link
+                              to="/reconciliacao"
+                              className="font-semibold text-baby-deep hover:underline"
+                              onClick={() => setOpen(false)}
+                            >
+                              Ver reconciliação
+                            </Link>
+                          ) : item.relatedReportId ? (
+                            <Link
+                              to="/relatorios/$reportId"
+                              params={{ reportId: item.relatedReportId }}
+                              className="font-semibold text-baby-deep hover:underline"
+                              onClick={() => setOpen(false)}
+                            >
+                              Ver relatório
+                            </Link>
+                          ) : (
+                            <Link
+                              to="/relatorios"
+                              className="font-semibold text-baby-deep hover:underline"
+                              onClick={() => setOpen(false)}
+                            >
+                              Ver relatórios
+                            </Link>
+                          )}
                         </div>
                       </li>
                     );
