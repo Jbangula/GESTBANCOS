@@ -208,3 +208,17 @@ export type ImportedReconRow = {
   note?: string;
 };
 
+export type Expense = {
+  id: string;
+  userId: string;
+  agentName: string;
+  accountNumber: string;
+  agentPost: string;
+  businessDate: string;
+  description: string;
+  amount: number;
+  note: string;
+  updatedAt: string;
+};
+
+

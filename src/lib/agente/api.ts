@@ -8,6 +8,7 @@ import { reconciliationDifference } from "./reconciliation-balance";
 import type {
   AgentOption,
   AppNotification,
+  Expense,
   ImportedReconRow,
   ImportedReportRow,
   Me,
@@ -2282,3 +2283,137 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
     await sql`delete from "user" where id = ${actor.id}`;
     return { ok: true as const };
   });
+
+type ExpenseInput = {
+  id?: string;
+  agentName: string;
+  businessDate: string;
+  accountNumber: string;
+  description: string;
+  amount: number;
+  note: string;
+};
+
+export const listExpenses = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { from: string; to: string }) => {
+    if (!isDate(input.from) || !isDate(input.to)) fail("Período inválido.");
+    return input;
+  })
+  .handler(async ({ context, data }): Promise<Expense[]> => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor", "agente"]);
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      user_id: string;
+      agent_name: string;
+      business_date: string;
+      account_number: string;
+      description: string;
+      amount: string;
+      note: string;
+      updated_at: string;
+    }>`
+      select e.id, e.user_id,
+             coalesce(nullif(e.agent_name, ''), u.name, 'Desconhecido') as agent_name,
+             e.business_date::text as business_date,
+             coalesce(e.account_number, '') as account_number,
+             e.description, e.amount, e.note, e.updated_at
+      from expenses e
+      left join "user" u on u.id = e.user_id
+      where e.company_id = ${actor.companyId}
+        and e.business_date between ${data.from} and ${data.to}
+      order by e.business_date desc, lower(coalesce(nullif(e.agent_name, ''), u.name, '')) asc, e.updated_at desc
+    `;
+    return rows
+      .map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        agentName: asText(row.agent_name),
+        accountNumber: asText(row.account_number),
+        agentPost: "",
+        businessDate: asText(row.business_date).slice(0, 10),
+        description: openSeal(row.description),
+        amount: num(row.amount),
+        note: openSeal(row.note),
+        updatedAt: row.updated_at,
+      }))
+      .sort((a, b) => {
+        const byDate = b.businessDate.localeCompare(a.businessDate);
+        if (byDate !== 0) return byDate;
+        const byName = a.agentName.trim().localeCompare(b.agentName.trim(), "pt", { sensitivity: "base" });
+        if (byName !== 0) return byName;
+        const timeA = new Date(a.updatedAt).getTime() || 0;
+        const timeB = new Date(b.updatedAt).getTime() || 0;
+        return timeB - timeA;
+      });
+  });
+
+export const saveExpense = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: ExpenseInput) => ({
+    id: String(input.id ?? "").trim(),
+    agentName: (input.agentName ?? "").trim().slice(0, 100) || "Desconhecido",
+    businessDate: isDate(input.businessDate) ? input.businessDate : fail("Data inválida."),
+    accountNumber: (input.accountNumber ?? "").trim().slice(0, 100),
+    description: (input.description ?? "").trim().slice(0, 500),
+    amount: cleanMoney(input.amount, "Valor da despesa"),
+    note: (input.note ?? "").trim().slice(0, 2000),
+  }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireActor(context.userId);
+    assertRole(actor, ["admin", "supervisor", "agente"]);
+    const sql = await getSql();
+    const description = seal(data.description);
+    const note = seal(data.note);
+    let savedId: string;
+    if (data.id) {
+      const existing = await sql<{ id: string; user_id: string }>`
+        select id, user_id from expenses
+        where id = ${data.id} and company_id = ${actor.companyId}
+        limit 1
+      `;
+      if (!existing[0]) fail("Despesa não encontrada.");
+      await sql`
+        update expenses set
+          agent_name = ${data.agentName},
+          business_date = ${data.businessDate},
+          account_number = ${data.accountNumber},
+          description = ${description},
+          amount = ${data.amount},
+          note = ${note},
+          updated_at = now()
+        where id = ${data.id} and company_id = ${actor.companyId}
+      `;
+      savedId = data.id;
+    } else {
+      savedId = randomBytes(16).toString("hex");
+      await sql`
+        insert into expenses (
+          id, company_id, user_id, agent_name, business_date, account_number, description, amount, note
+        ) values (
+          ${savedId}, ${actor.companyId}, ${actor.id}, ${data.agentName}, ${data.businessDate},
+          ${data.accountNumber}, ${description}, ${data.amount}, ${note}
+        )
+      `;
+    }
+    return { id: savedId };
+  });
+
+export const deleteExpense = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: string) => id.trim())
+  .handler(async ({ context, data: id }) => {
+    const actor = await requireActor(context.userId);
+    const sql = await getSql();
+    const found = await sql<{ user_id: string }>`
+      select user_id from expenses where id = ${id} and company_id = ${actor.companyId} limit 1
+    `;
+    if (!found[0]) fail("Despesa não encontrada.");
+    await sql`
+      delete from expenses where id = ${id} and company_id = ${actor.companyId}
+    `;
+    return { ok: true as const };
+  });
+

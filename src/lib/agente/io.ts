@@ -3,7 +3,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { formatDate, money } from "./format";
 import { reconciliationBalanceStatus } from "./reconciliation-balance";
-import type { ImportedReconRow, ImportedReportRow, Reconciliation, ReportSummary } from "./types";
+import type { Expense, ImportedReconRow, ImportedReportRow, Reconciliation, ReportSummary } from "./types";
 
 function parseDateCell(raw: unknown): string | null {
   if (raw == null || raw === "") return null;
@@ -222,6 +222,54 @@ export function exportReconciliationsPdf(
   });
   doc.save("reconciliacoes.pdf");
 }
+
+export function exportExpensesExcel(rows: Expense[], fileName = "despesas.xlsx") {
+  const data = rows.map((row) => ({
+    Data: row.businessDate,
+    "Quem fez": row.agentName,
+    "N.º de conta": row.accountNumber,
+    Posto: row.agentPost,
+    "Descrição da despesa": row.description,
+    "Valor (Kz)": Number(row.amount.toFixed(2)),
+    Observação: row.note,
+  }));
+  const sheet = XLSX.utils.json_to_sheet(data);
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Despesas");
+  XLSX.writeFile(book, fileName);
+}
+
+export function exportExpensesPdf(rows: Expense[], title = "Despesas — Agente BAI") {
+  const doc = new jsPDF({ orientation: "landscape" });
+  doc.setFontSize(16);
+  doc.setTextColor(12, 45, 116);
+  doc.text(title, 14, 16);
+  doc.setFontSize(10);
+  doc.setTextColor(92, 110, 134);
+  doc.text(`Exportado em ${new Date().toLocaleString("pt-AO")} · ${rows.length} registo(s)`, 14, 22);
+
+  const totalAmount = rows.reduce((s, r) => s + r.amount, 0);
+
+  autoTable(doc, {
+    startY: 28,
+    head: [["Data", "Quem fez", "N.º de conta", "Posto", "Descrição da despesa", "Valor", "Observação"]],
+    body: rows.map((row) => [
+      formatDate(row.businessDate),
+      row.agentName,
+      row.accountNumber || "—",
+      row.agentPost || "—",
+      row.description,
+      money(row.amount),
+      row.note || "—",
+    ]),
+    foot: [["Totais", "", "", "", "", money(totalAmount), ""]],
+    styles: { fontSize: 8.5 },
+    headStyles: { fillColor: [12, 45, 116] },
+    footStyles: { fillColor: [231, 244, 251], textColor: [12, 45, 116], fontStyle: "bold" },
+  });
+  doc.save("despesas.pdf");
+}
+
 
 export function mapMatrixToReportRows(matrix: unknown[][]): ImportedReportRow[] {
   if (matrix.length < 2) return [];

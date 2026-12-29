@@ -4,6 +4,7 @@ import {
   Files,
   LayoutDashboard,
   LogOut,
+  Receipt,
   Scale,
   Settings,
   Share2,
@@ -33,6 +34,7 @@ const NAV: {
   { to: "/", label: "Painel", icon: LayoutDashboard, roles: ["admin", "supervisor", "agente"] },
   { to: "/relatorios", label: "Relatórios", icon: Files, roles: ["admin", "supervisor", "agente"] },
   { to: "/reconciliacao", label: "Reconciliação", icon: Scale, roles: ["admin", "supervisor", "agente"] },
+  { to: "/despesas", label: "Despesas", icon: Receipt, roles: ["admin", "supervisor", "agente"] },
   {
     to: "/movimentos",
     label: "Movimentos",
